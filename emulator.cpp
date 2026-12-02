@@ -1,0 +1,506 @@
+#include <stdio.h>
+#include <stdlib.h>
+#include <malloc.h>
+#include <process.h>
+#include <memory.h>
+#include <chrono>
+
+#include "emulator.h"
+#include "framework.h"
+#include "sys_log.h"
+#include "rawinput.h"
+#include "sys_fileio.h"
+#include "mixer.h"
+//#include "vector_draw.h"
+#include "fast_poly.h"
+//#include "debug_draw.h"
+// Headers for Emulator
+#include "raster.h"
+#include "namco.h"
+#include "config.h"
+#include "asteroid.h"
+#include "cpu_control.h"
+#include "mame_driver.h"
+#include "inptport.h"
+#include "input_intf.h"
+#include "colordefs.h"
+#include "FrameLimiter.h"
+#include "wintimer.h"
+// Texture Loader
+#include "sys_texture.h"
+// Font Code
+#include "bmfont.h"
+// OTher globals
+// Main Rendering Code
+#include "sys_gl.h"
+#include "vector_draw.h"
+#include "fbo_modern.h"
+#include "screen_quad_gl4.h"
+#include "iniFile.h"
+#include "MathUtils.h"
+#include "winmain.h"
+#include "crt_post.h"
+
+// Debug primitive Drawing Code
+#include "debug_draw.h"
+#include "gl_prim_debug.h"
+
+#pragma warning( disable : 4996 4244)
+
+int screenw;
+int screenh;
+int windowed;
+
+// For Frame Limiting
+int throttle = 1;
+
+BMFont* g_font = nullptr;
+
+// For FPS Counter
+static double g_lastFrameTimestampMs = 0.0;
+extern struct osd_bitmap* main_bitmap;
+extern struct rectangle* game_rect;
+
+#pragma warning(disable : 4996 4244)
+
+static TEX          g_tex;
+TEX fireTex;
+
+// Fast Poly
+static Fpoly g_poly;
+static bool  g_polyInit = false;
+static bool  g_fontInit = false;
+int g_Snapshot_taken = 0;
+
+double GetCurrentTimeA()
+{
+	using namespace std::chrono;
+	static auto start = steady_clock::now();
+	auto now = steady_clock::now();
+	return duration<double>(now - start).count();
+}
+
+float vid_scale = 4.0f;
+
+// This is the quick video update.
+// No dirty rectangles, no only updating portions of an image already uploaded to GPU vram, no render to texture,  etc.
+// That's all coming next update.
+
+void update_gl_screen(void)
+{
+	int x, y;
+	unsigned char c = 0;
+	int r = 0, g = 0, b = 0;
+	const int gameH = (game_rect->max_y - game_rect->min_y);
+
+	for (x = game_rect->min_y; x < game_rect->max_y; x++) // x = row (Y)
+	{
+		for (y = game_rect->min_x; y < game_rect->max_x; y++) // y = col (X)
+		{
+			c = (unsigned char)read_pixel(main_bitmap, y, x);
+
+			r = raster_pal[c * 3 + 0];
+			g = raster_pal[c * 3 + 1];
+			b = raster_pal[c * 3 + 2];
+
+			const float px = (float)(y - game_rect->min_x) * vid_scale;
+			const float py = (float)(gameH - 1 - (x - game_rect->min_y)) * vid_scale;
+
+			g_poly.addPoly(px, py, vid_scale, MAKE_RGBA(r, g, b, 0xff));
+		}
+	}
+}
+
+void video_update(int dummy)
+{
+	//update_gl_screen();
+	inputport_vblank_end();
+	//timer_clear_all_eof();
+	cpu_clear_cyclecount_eof();
+
+	if (osd_key_pressed_memory(OSD_KEY_RESET_MACHINE))
+	{
+		cpu_reset_all();
+	}
+	if (osd_key_pressed_memory(OSD_KEY_SHOW_FPS))
+	{
+		show_fps ^= 1;
+	}
+	if (osd_key_pressed_memory(OSD_KEY_F10))
+	{
+		throttle ^= 1;
+		frameavg = 0; fps_count = 0;
+	}
+	if (show_fps)
+	{
+		if (g_fontInit) {
+			g_font->fPrint(0.00, 15.0, RGB_WHITE, .8f, 0.0f, "Speed: %2.0f%% %2.0f out of %d FPS",
+				((fps_count / frameavg) / Machine->gamedrv->fps) * 100,
+				fps_count / frameavg, Machine->gamedrv->fps
+			);
+		}
+	}
+	//LOG_INFO("FRAME --------------------------------------------------------------------------");
+
+	// Update FPS counters
+	const double now = TimerGetTimeMS();
+	if (frames > 60) {
+		frameavg++;
+		if (frameavg > 10000) { frameavg = 0; fps_count = 0.0; }
+		const double dt = now - g_lastFrameTimestampMs;
+		if (dt > 0.0) {
+			fps_count += 1000.0 / dt;   // instantaneous FPS accumulator
+		}
+	}
+	g_lastFrameTimestampMs = now;
+
+	frames++;
+	if (frames > 0xfffffff) { frames = 0; }
+}
+
+///////////////////////  MAIN LOOP /////////////////////////////////////
+
+// -----------------------------------------------------------------------------
+// Video pipeline (the same as AAE's VECSIM path)
+//   1. The beams are drawn 1:1 into g_vecFbo, a 1024 x 1024 texture, in raw
+//      VECSIM coordinates (x 0..1040, y 0..880 top to bottom).
+//   2. That texture is placed on g_gameFbo, the 1024 x 768 (4:3) frame, as a
+//      quad at the game's rect (video_vecsim.ini's full_* values) on a
+//      1024 x 1024 canvas. The rect is taller than the canvas, so the picture
+//      is stretched in Y: the vectors are drawn large and scaled to fit, which
+//      looks better than drawing them at the final size. Effect passes go
+//      after this step later, reading g_gameFbo's texture.
+//   3. present_game_frame() draws g_gameFbo to the window: letterboxed at
+//      4:3, or stretched over the whole client (Settings > Keep 4:3 Aspect).
+// -----------------------------------------------------------------------------
+static const int VEC_FBO_SIZE = 1024;
+static const int GAME_FBO_W = 1024;
+static const int GAME_FBO_H = 768;
+static multifbo* g_vecFbo = nullptr;
+static multifbo* g_gameFbo = nullptr;
+static ScreenQuadGL4 g_screenQuad;
+
+// Where the vector texture goes on the 1024 x 1024 canvas, per game.
+struct GameRect { float left, right, bottom, top; };
+static GameRect g_gameRect[GAME_COUNT] = {
+	{ 0.0f, 1024.0f, -225.0f, 1067.0f },   // asteroid (AAE video_vecsim.ini)
+	{ 0.0f, 1024.0f, -200.0f, 1050.0f },   // astdelux
+	{ 0.0f, 1024.0f,    0.0f, 1024.0f },   // spacduel: AVG, drawn over the whole texture (MAME vector mapping)
+};
+static const char* g_gameKey[GAME_COUNT] = { "asteroid", "astdelux", "spacduel" };
+static const char* g_gameName[GAME_COUNT] = { "Asteroids", "Asteroids Deluxe", "Space Duel" };
+
+static int current_game_index()
+{
+	const int g = asteroid_current_game();
+	return (g >= 0 && g < GAME_COUNT) ? g : GAME_ASTEROID;
+}
+
+static bool g_emuReady = false;
+
+// Load the running game's afterglow and bloom settings into the CRT pass.
+static void crt_select_game()
+{
+	const int g = current_game_index();
+	crt_set_game(g_gameKey[g], g_gameName[g]);
+}
+
+static void load_game_rects()
+{
+	for (int i = 0; i < GAME_COUNT; i++)
+	{
+		GameRect& r = g_gameRect[i];
+		r.left = get_config_float(g_gameKey[i], "full_left", r.left);
+		r.right = get_config_float(g_gameKey[i], "full_right", r.right);
+		r.bottom = get_config_float(g_gameKey[i], "full_bottom", r.bottom);
+		r.top = get_config_float(g_gameKey[i], "full_top", r.top);
+	}
+}
+
+static void render_game_to_fbo()
+{
+	// 1. Beams into the 1024 x 1024 vector texture.
+	g_vecFbo->Begin();
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	static const aae::math::mat4 s_proj = aae::math::ortho(0.0f, (float)VEC_FBO_SIZE, (float)VEC_FBO_SIZE, 0.0f);
+	beam_draw_all(s_proj, false);
+	g_vecFbo->End(0);
+
+	// 2. The vector texture onto the 4:3 frame at the game's rect. Canvas
+	//    units are 1024 x 1024, so the rect is scaled to the frame's pixels;
+	//    the parts outside the frame are clipped.
+	g_gameFbo->Begin();
+	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+	const GameRect& r = g_gameRect[current_game_index()];
+	const float sx = (float)GAME_FBO_W / 1024.0f;
+	const float sy = (float)GAME_FBO_H / 1024.0f;
+	g_screenQuad.Render(g_vecFbo->GetTexture(0),
+		(int)(r.left * sx), (int)(r.bottom * sy),
+		(int)((r.right - r.left) * sx), (int)((r.top - r.bottom) * sy));
+	g_gameFbo->End(0);    // back to the window's backbuffer
+
+	// Fresh mips: the CRT pass's halation reads them, and the plain blit
+	// minifies from them when the window is smaller than the frame.
+	glBindTexture(GL_TEXTURE_2D, g_gameFbo->GetTexture(0));
+	glGenerateMipmap(GL_TEXTURE_2D);
+	glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+// elapsedSeconds: emulated time since the last new frame (drives the
+// phosphor afterglow); 0 when only redrawing the same frame.
+static void present_game_frame(double elapsedSeconds)
+{
+	int cw = 0, ch = 0;
+	win_get_client_size(&cw, &ch);
+	if (cw <= 0 || ch <= 0) return;
+
+	glViewport(0, 0, cw, ch);
+	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	glClear(GL_COLOR_BUFFER_BIT);
+
+	int vx = 0, vy = 0, vw = cw, vh = ch;
+	if (win_get_keep_aspect())
+	{
+		const float aspect = (float)GAME_FBO_W / (float)GAME_FBO_H;
+		vh = (int)(cw / aspect);
+		if (vh > ch) { vh = ch; vw = (int)(ch * aspect); }
+		vx = (cw - vw) / 2;
+		vy = (ch - vh) / 2;
+	}
+	// CRT monitor pass (Settings > CRT Effects), else the plain blit.
+	if (!crt_present(g_gameFbo->GetTexture(0), GAME_FBO_W, GAME_FBO_H, elapsedSeconds, vx, vy, vw, vh))
+		g_screenQuad.Render(g_gameFbo->GetTexture(0), vx, vy, vw, vh);
+
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+// Redraw the last game frame at the window's current size without running
+// the game (used while the window is being resized).
+void emu_redraw()
+{
+	if (!g_emuReady) return;
+	present_game_frame(0.0);
+	GLSwapBuffers();
+}
+
+void emu_update()
+{
+	if (!g_emuReady)
+	{
+		if (throttle) FrameLimiter::Throttle();
+		GLSwapBuffers();
+		return;
+	}
+
+	// Run one 60 Hz frame of the game. The DVG fills the beam lists when the
+	// game strobes VGGO; they stay retained until the next strobe.
+	run_asteroid();
+	video_update(1);
+	mixer_update();
+
+	render_game_to_fbo();
+	present_game_frame(1.0 / 60.0);   // one emulated 60 Hz frame
+
+	if (throttle)
+	{
+		FrameLimiter::Throttle();   // waits until the next frame boundary
+	}
+
+	GLSwapBuffers();
+}
+
+void emu_init()
+{
+	bool ok = true;
+
+	LOG_INFO("emu_init: starting");
+
+	if (!OpenGL3Enable())
+	{
+		LOG_ERROR("emu_init: OpenGL init failed");
+		ok = false;
+	}
+	ViewOrtho(SCREEN_W, SCREEN_H);
+	glEnable(GL_BLEND);
+	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	// Fast Poly Init
+	if (ok && !g_polyInit)
+	{
+	}
+
+	// Load the bezel texture
+	if (ok)
+	{
+	}
+
+	// LOAD Font
+	if (ok && !g_fontInit)
+	{
+		g_font = new BMFont(SCREEN_W, SCREEN_H);
+		g_font->setPath("assets\\");
+		if (!g_font->loadFont("OpenSans.fnt")) {
+			LOG_ERROR("Failed to load font.");
+			ok = false;
+		}
+		if (!g_font->InitGL()) {
+			LOG_ERROR("BMFont InitGL failed.");
+			ok = false;
+		}
+	}
+	// Load texture before this. vector_draw needs to be used in emulator.cpp
+	//
+	// load the fire texture here
+	if (ok)
+	{
+	}
+
+	// The rest of init depends on ok
+	if (ok)
+	{
+		LOG_INFO("CALLING CONFIG");
+		setup_config();
+
+		// Configure audio from Settings (INI) and keep GameOptions/RunningMachine in sync.
+		int sr = config.audio_samplerate;
+		if (sr < 8000) sr = 44100;
+
+		if (!mixer_init(sr, 60)) {
+			LOG_ERROR("Audio init failed");
+			ok = false;
+		}
+		static rectangle s_game_rect = { 0, 0, 0, 0 };
+		game_rect = &s_game_rect;
+
+		int game = get_config_int("main", "game", GAME_ASTEROID);
+		if (game < 0 || game >= GAME_COUNT) game = GAME_ASTEROID;
+		LOG_INFO("starting game init (%d)", game);
+		if (!init_asteroid(game))
+		{
+			// A set that will not load falls back to Asteroids.
+			if (game != GAME_ASTEROID && init_asteroid(GAME_ASTEROID))
+				LOG_ERROR("emu_init: %s failed to start, running Asteroids", g_gameName[game]);
+			else
+			{
+				LOG_ERROR("emu_init: init_asteroid() failed");
+				ok = false;
+			}
+		}
+	}
+
+	// Vector beam renderer (AAE line rendering) and its settings.
+	if (ok)
+	{
+		beam_cfg.linewidth = get_config_float("main", "linewidth", 2.0f);
+		beam_cfg.gain = get_config_int("main", "gain", 1);
+		beam_cfg.line_smoothing = get_config_float("main", "line_smoothing", 1.0f);
+		beam_cfg.corner_strength = get_config_float("main", "corner_strength", 0.85f);
+		beam_cfg.fire_point_size = (float)get_config_int("main", "fire_point_size", 12);
+		beam_init();
+
+		load_game_rects();
+
+		g_vecFbo = new multifbo(VEC_FBO_SIZE, VEC_FBO_SIZE, 1, 0, fboFilter::Linear);
+		g_gameFbo = new multifbo(GAME_FBO_W, GAME_FBO_H, 1, 0, fboFilter::Trilinear);
+		multifbo* fbos[2] = { g_vecFbo, g_gameFbo };
+		for (multifbo* f : fbos)
+		{
+			f->BindFBOOnly();
+			const bool fboOk = (f->CheckFBOStatus() == GL_FRAMEBUFFER_COMPLETE);
+			glBindFramebuffer(GL_FRAMEBUFFER, 0);
+			if (!fboOk)
+			{
+				LOG_ERROR("emu_init: a game framebuffer is incomplete");
+				ok = false;
+			}
+		}
+		if (!g_screenQuad.Init())
+		{
+			LOG_ERROR("emu_init: screen quad init failed");
+			ok = false;
+		}
+		if (crt_init())   // a failure only leaves the plain blit
+			crt_select_game();
+	}
+
+	if (ok)
+	{
+		g_emuReady = true;
+		throttle = 1;
+		if (!FrameLimiter::Init(60.0))
+		{
+			LOG_ERROR("FrameLimiter init failed - disabling throttle");
+			throttle = 0;
+		}
+		frameavg = 0;
+		fps_count = 0;
+		frames = 0;
+		g_lastFrameTimestampMs = TimerGetTimeMS();
+
+		LOG_INFO("emu_init: OK");
+		return;
+	}
+
+	// Fail path: clean up partial init
+	LOG_ERROR("emu_init: FAILED, calling emu_end()");
+	emu_end();
+}
+
+void emu_end()
+{
+	// Call the driver shutdown.
+
+	// emu_init's fail path already ran this once; the exit path calls it again.
+	static bool s_ended = false;
+	if (s_ended) return;
+	s_ended = true;
+
+	LOG_INFO("Calling Emu End");
+	g_emuReady = false;
+	crt_shutdown();
+	g_screenQuad.Shutdown();
+	delete g_gameFbo;
+	g_gameFbo = nullptr;
+	delete g_vecFbo;
+	g_vecFbo = nullptr;
+	beam_shutdown();
+	FrameLimiter::Shutdown();
+	end_asteroid();   // before the mixer goes: it stops samples and the POKEY stream
+	mixer_end();
+	LOG_INFO("emu_end: done");
+}
+
+int emu_get_game()
+{
+	return asteroid_current_game();
+}
+
+// Settings > Game: stop the running game and start the other one. If the new
+// one cannot start (ROMs missing), the previous game is started again.
+void emu_select_game(int game)
+{
+	if (!g_emuReady || game == asteroid_current_game()) return;
+
+	const int previous = asteroid_current_game();
+	LOG_INFO("Switching game %d -> %d", previous, game);
+	end_asteroid();
+	if (!init_asteroid(game))
+	{
+		const int gi = (game >= 0 && game < GAME_COUNT) ? game : GAME_ASTEROID;
+		char msg[256];
+		snprintf(msg, sizeof(msg), "%s could not start. Check that roms\\%s.zip is present.",
+			g_gameName[gi], g_gameKey[gi]);
+		LOG_ERROR("%s", msg);
+		MessageBoxA(win_get_window(), msg, "Game", MB_ICONEXCLAMATION | MB_OK);
+		if (!init_asteroid(previous))
+		{
+			LOG_ERROR("emu_select_game: could not restart the previous game");
+			g_emuReady = false;
+			return;
+		}
+	}
+	crt_select_game();
+	FrameLimiter::Init(60.0);
+	frameavg = 0; fps_count = 0; frames = 0;
+}

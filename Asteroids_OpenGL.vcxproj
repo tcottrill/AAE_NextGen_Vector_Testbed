@@ -1,0 +1,269 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|Win32">
+      <Configuration>Debug</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|Win32">
+      <Configuration>Release</Configuration>
+      <Platform>Win32</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{42e88d3d-205c-493c-aacd-0e411dd0a94c}</ProjectGuid>
+    <RootNamespace>AsteroidsOpenGL</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|Win32'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>WIN32;_DEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|Win32'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;GLEW_STATIC;_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <AdditionalIncludeDirectories>./Asteroids/sys_fileio;./Asteroids/sys_graphics;./Asteroids/cpu_code;./Asteroids/sys_input;./Asteroids/sys_general;./Asteroids/sys_audio;./;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level3</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>WIN32;NDEBUG;_WINDOWS;GLEW_STATIC;_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR;NOMINMAX;_CRT_SECURE_NO_WARNINGS;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpp17</LanguageStandard>
+      <LanguageStandard_C>stdc17</LanguageStandard_C>
+      <AdditionalIncludeDirectories>./Asteroids_OpenGL/;./Asteroids_OpenGL/sys_fileio;./Asteroids_OpenGL/sys_general;./Asteroids_OpenGL/sys_input;./Asteroids_OpenGL/sys_graphics;./Asteroids_OpenGL/cpu_code;./;./Asteroids_OpenGL/sys_audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="Asteroids_OpenGL\config.h" />
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_6502.h" />
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_control.h" />
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_fw.h" />
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_z80.h" />
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\timer.h" />
+    <ClInclude Include="Asteroids_OpenGL\asteroid.h" />
+    <ClInclude Include="Asteroids_OpenGL\inptport.h" />
+    <ClInclude Include="Asteroids_OpenGL\input_intf.h" />
+    <ClInclude Include="Asteroids_OpenGL\joystick.h" />
+    <ClInclude Include="Asteroids_OpenGL\mame_driver.h" />
+    <ClInclude Include="Asteroids_OpenGL\mame_fileio.h" />
+    <ClInclude Include="Asteroids_OpenGL\namco.h" />
+    <ClInclude Include="Asteroids_OpenGL\osdepend.h" />
+    <ClInclude Include="Asteroids_OpenGL\os_input.h" />
+    <ClInclude Include="Asteroids_OpenGL\raster.h" />
+    <ClInclude Include="Asteroids_OpenGL\rom_loader.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\emptywav.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\error_wav.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\helper_functions.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\minimp3.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\minimp3_ex.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\mixer.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\mixer_volume.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\stb.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\stb_vorbis.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\wav_file.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\wav_filters.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\wav_resample.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\wav_sweep.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\XAudio2Stream.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\FrameLimiter.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\iniFile.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\MathUtils.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\miniz.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\path_helper.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\sys_fileio.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\sys_log.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\wintimer.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\bg_renderer_simple.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\bmfont.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\colordefs.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\debug_draw.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\fast_poly.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\fbo_modern.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\glew.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\gl_prim_debug.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\json.hpp" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\rotation_table.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\screen_quad_gl4.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\shader_util.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\spritesheet.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\stb_image.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\stb_image_write.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\sys_gl.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\sys_texture.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\texrect.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\vector_draw.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\crt_post.h" />
+    <ClInclude Include="crt_dialog.h" />
+    <ClInclude Include="Asteroids_OpenGL\spacduel.h" />
+    <ClInclude Include="Asteroids_OpenGL\deftypes.h" />
+    <ClInclude Include="Asteroids_OpenGL\er2055.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\c012294.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\pokey_lite.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\pokey_timebase.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\utf8conv.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\Vertex_Helpers.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\wglew.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_input\rawinput.h" />
+    <ClInclude Include="Asteroids_OpenGL\types.h" />
+    <ClInclude Include="emulator.h" />
+    <ClInclude Include="framework.h" />
+    <ClInclude Include="Resource.h" />
+    <ClInclude Include="targetver.h" />
+    <ClInclude Include="winmain.h" />
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Asteroids_OpenGL.rc" />
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="asteroid.ico" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="Asteroids_OpenGL\config.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_6502.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_control.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_z80.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\timer.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\asteroid.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\inptport.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\input_intf.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\Joystick.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\mame_driver.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\mame_fileio.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\namco.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\os_input.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\raster.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\rom_loader.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\helper_functions.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\mixer.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\stb_vorbis.c" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_file.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_filters.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_resample.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_sweep.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\XAudio2Stream.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_general\iniFile.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_general\miniz.c" />
+    <ClCompile Include="Asteroids_OpenGL\sys_general\path_helper.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_general\sys_fileio.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_general\sys_log.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_general\wintimer.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\bg_renderer_simple.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\bmfont.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\fast_poly.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\fbo_modern.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\glew.c" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\gl_prim_debug.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\spritesheet.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\sys_gl.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\sys_texture.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\texrect.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\vector_draw.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\crt_post.cpp" />
+    <ClCompile Include="crt_dialog.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\spacduel.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\er2055.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\c012294.c" />
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\pokey_lite.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_input\rawinput.cpp" />
+    <ClCompile Include="emulator.cpp" />
+    <ClCompile Include="winmain.cpp" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+  </ImportGroup>
+</Project>

@@ -1,0 +1,391 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Source Files">
+      <UniqueIdentifier>{4FC737F1-C7A5-4376-A066-2A32D752A2FF}</UniqueIdentifier>
+      <Extensions>cpp;c;cc;cxx;c++;cppm;ixx;def;odl;idl;hpj;bat;asm;asmx</Extensions>
+    </Filter>
+    <Filter Include="Header Files">
+      <UniqueIdentifier>{93995380-89BD-4b04-88EB-625FBE52EBFB}</UniqueIdentifier>
+      <Extensions>h;hh;hpp;hxx;h++;hm;inl;inc;ipp;xsd</Extensions>
+    </Filter>
+    <Filter Include="Resource Files">
+      <UniqueIdentifier>{67DA6AB6-F800-4c08-8B7A-83BB121AAD01}</UniqueIdentifier>
+      <Extensions>rc;ico;cur;bmp;dlg;rc2;rct;bin;rgs;gif;jpg;jpeg;jpe;resx;tiff;tif;png;wav;mfcribbon-ms</Extensions>
+    </Filter>
+    <Filter Include="Source Files\sys_general">
+      <UniqueIdentifier>{d33d0679-0f6d-493d-9733-e6de41cf3a0f}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\Asteroids">
+      <UniqueIdentifier>{6ebc19b2-cfdb-4cc4-a6e9-47ff5b6319e7}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\sys_audio">
+      <UniqueIdentifier>{bd8e873e-0843-4fb6-8811-f8c24217133b}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\sys_fileio">
+      <UniqueIdentifier>{79d6501c-7aa1-4536-945f-6138beac7869}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\sys_graphics">
+      <UniqueIdentifier>{4ad9df2e-004c-4f46-951e-3dd4f32dd845}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\sys_input">
+      <UniqueIdentifier>{b0010fd7-4458-4dd0-af0b-15217c5f93cb}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\cpu_code">
+      <UniqueIdentifier>{8caa6ec3-46e3-4202-bd0c-cb60e0d50541}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="targetver.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Resource.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
+    <ClInclude Include="winmain.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="emulator.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_6502.h">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_control.h">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_fw.h">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_z80.h">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\timer.h">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\helper_functions.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\minimp3.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\minimp3_ex.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\mixer.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\mixer_volume.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\stb.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\stb_vorbis.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\wav_file.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\wav_filters.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\wav_resample.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\wav_sweep.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\XAudio2Stream.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\emptywav.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_audio\error_wav.h">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\miniz.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\sys_fileio.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\sys_log.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\wintimer.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\FrameLimiter.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\iniFile.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\MathUtils.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_input\rawinput.h">
+      <Filter>Source Files\sys_input</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\config.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\asteroid.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\inptport.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\input_intf.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\joystick.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\mame_driver.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\mame_fileio.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\namco.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\os_input.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\osdepend.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\raster.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\rom_loader.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\types.h">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\colordefs.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\fbo_modern.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\glew.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\screen_quad_gl4.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\shader_util.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\spritesheet.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\stb_image.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\stb_image_write.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\sys_gl.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\sys_texture.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\texrect.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\Vertex_Helpers.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\wglew.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\bg_renderer_simple.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\bmfont.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="framework.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\fast_poly.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\debug_draw.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\path_helper.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\json.hpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\utf8conv.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\gl_prim_debug.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\rotation_table.h">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <ResourceCompile Include="Asteroids_OpenGL.rc">
+      <Filter>Resource Files</Filter>
+    </ResourceCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <Image Include="asteroid.ico">
+      <Filter>Resource Files</Filter>
+    </Image>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="winmain.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="emulator.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_6502.cpp">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_control.cpp">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_z80.cpp">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\timer.cpp">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\mixer.cpp">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\stb_vorbis.c">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_file.cpp">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_filters.cpp">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_resample.cpp">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_sweep.cpp">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\XAudio2Stream.cpp">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_audio\helper_functions.cpp">
+      <Filter>Source Files\sys_audio</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_general\miniz.c">
+      <Filter>Source Files\sys_general</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_general\sys_fileio.cpp">
+      <Filter>Source Files\sys_general</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_general\sys_log.cpp">
+      <Filter>Source Files\sys_general</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_general\wintimer.cpp">
+      <Filter>Source Files\sys_general</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_general\iniFile.cpp">
+      <Filter>Source Files\sys_general</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_input\rawinput.cpp">
+      <Filter>Source Files\sys_input</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\config.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\asteroid.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\inptport.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\input_intf.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\Joystick.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\mame_driver.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\mame_fileio.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\namco.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\os_input.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\raster.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\rom_loader.cpp">
+      <Filter>Source Files\Asteroids</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\fbo_modern.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\glew.c">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\spritesheet.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\sys_gl.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\sys_texture.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\texrect.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\vector_draw.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\crt_post.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="crt_dialog.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\spacduel.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\bg_renderer_simple.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\bmfont.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\fast_poly.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_general\path_helper.cpp">
+      <Filter>Source Files\sys_general</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\gl_prim_debug.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
+  </ItemGroup>
+</Project>

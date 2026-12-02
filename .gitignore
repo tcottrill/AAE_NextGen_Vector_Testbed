@@ -1,0 +1,20 @@
+# Visual Studio
+.vs/
+*.aps
+*.vcxproj.user
+
+# Intermediate build output
+Asteroids_OpenGL/x64/
+
+# Release snapshots
+*_r[0-9]*.zip
+
+# Output folder: keep only the data the exe needs at runtime
+x64/*
+!x64/Release/
+x64/Release/*
+!x64/Release/assets/
+!x64/Release/artwork/
+!x64/Release/shaders/
+!x64/Release/aae.ini
+!x64/Release/Compiling Shaders.txt

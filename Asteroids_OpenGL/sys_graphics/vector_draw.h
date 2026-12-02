@@ -1,0 +1,58 @@
+// -----------------------------------------------------------------------------
+// vector_draw.h - Vector beam renderer, ported from AAE (aae_video/vector_draw).
+// Butt-capped, coverage-AA'd instanced beams + round joins/end-caps +
+// procedural shot dots. No glow / blur / post passes on this pass.
+// Copyright (C) 2025-2026 Tim Cottrill - GNU GPL v3 or later.
+// -----------------------------------------------------------------------------
+#pragma once
+#ifndef VECTOR_DRAW_H
+#define VECTOR_DRAW_H
+
+#include "colordefs.h"     // rgb_t
+#include "MathUtils.h"     // aae::math::vec2 / mat4
+
+// Beam look settings (AAE's config.linewidth / gain / line_smoothing /
+// corner_strength / fire_point_size). Loaded from game.ini by emu_init.
+struct BeamSettings {
+    float linewidth       = 2.0f;   // full beam width, logical units
+    int   gain            = 1;      // added to every colour channel
+    float line_smoothing  = 1.0f;   // AA feather, logical units
+    float corner_strength = 0.85f;  // join disc radius vs. half-width
+    float fire_point_size = 12.0f;  // shot sprite half-size
+};
+extern BeamSettings beam_cfg;
+
+// Per-segment beam (butt-capped, coverage-AA rectangle).
+struct BeamLine {
+    aae::math::vec2 p0;
+    aae::math::vec2 p1;
+    float           half;   // half-width, logical units
+    rgb_t           color;  // packed RGBA (r in low byte)
+};
+
+// Round join disc at a shared vertex, or end-cap at a single-segment vertex.
+struct BeamJoin {
+    aae::math::vec2 center;
+    float           half;
+    rgb_t           color;
+};
+
+// Procedural shot/fire point.
+struct BeamShot {
+    aae::math::vec2 pos;
+    float           size;
+    rgb_t           color;
+};
+
+void beam_init();
+void beam_shutdown();
+
+// intensity 0..255 masks the colour (AAE modulate_color), then gain is added.
+void beam_add_line(float sx, float sy, float ex, float ey, int intensity, rgb_t col);
+void beam_add_shot(float ex, float ey, int intensity, rgb_t col);
+
+void beam_clear();
+// additive = false: black-and-white monitor (sorted alpha-over, as AAE B/W).
+void beam_draw_all(const aae::math::mat4& proj, bool additive = false);
+
+#endif // VECTOR_DRAW_H

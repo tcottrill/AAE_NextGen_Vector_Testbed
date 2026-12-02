@@ -1,0 +1,2 @@
+glslc shaders/bmfont_vk.vert -o shaders/bmfont_vk.vert.spv
+glslc shaders/bmfont_vk.frag -o shaders/bmfont_vk.frag.spv
