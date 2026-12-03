@@ -5,6 +5,7 @@
 #include "crt_post.h"
 #include "sys_log.h"
 #include "iniFile.h"
+#include "vector_draw.h"   // beam_cfg (Vector lines knobs)
 
 #include <cmath>
 #include <algorithm>
@@ -244,6 +245,12 @@ static const struct { const char* key; const char* label; float step, lo, hi, de
     // are capped at the display's reported maximum.
     { "hdr_paper_white", "Paper white (nits)", 10.0f, 80.0f, 480.0f,  150.0f },
     { "hdr_beam_peak",   "Beam peak (nits)",   50.0f, 200.0f, 4000.0f, 1000.0f },
+    // Beam geometry (vector_draw beam_cfg), both renderers. Line width is the
+    // full beam width in 1024-wide canvas units; endpoint size is the round
+    // disc at each corner as a multiple of the half-width (below 1 the
+    // corners are sharper, above 1 they bulge).
+    { "line_width",      "Line width",         0.1f,  0.5f,  8.0f,    2.00f },
+    { "endpoint_size",   "Endpoint size",      0.05f, 0.0f,  2.0f,    0.85f },
 };
 
 static float s_knob[CRT_KNOB_COUNT];
@@ -252,11 +259,11 @@ static std::string s_gameSection = "crt_asteroid";   // per-game afterglow/bloom
 static std::string s_gameName = "Asteroids";
 static unsigned s_afterglowEpoch = 0;
 // The public CrtKnob order must match k_knobs.
-static_assert(CRT_K_HDR_PEAK == CRT_KNOB_COUNT - 1, "CrtKnob out of step with k_knobs");
+static_assert(CRT_K_ENDPOINT == CRT_KNOB_COUNT - 1,"CrtKnob out of step with k_knobs");
 
 
 enum { K_BLUR_H, K_BLUR_V, K_HAL, K_HAL_R, K_CONTRAST, K_BRIGHT,
-       K_PERSIST, K_PERSIST_MS, K_TAIL, K_TAIL_MS, K_WBOOST, K_WTHRESH, K_WCURVE, K_BLOOM, K_BSPREAD, K_BTAIL, K_BCORE, K_BGAIN, K_HDR_PAPER, K_HDR_PEAK };
+       K_PERSIST, K_PERSIST_MS, K_TAIL, K_TAIL_MS, K_WBOOST, K_WTHRESH, K_WCURVE, K_BLOOM, K_BSPREAD, K_BTAIL, K_BCORE, K_BGAIN, K_HDR_PAPER, K_HDR_PEAK, K_LINE_WIDTH, K_ENDPOINT };
 
 static float clamp_knob(int i, float v)
 {
@@ -748,4 +755,10 @@ void crt_restore_defaults()
         set_config_float(s_gameSection.c_str(), k_knobs[i].key, s_knob[i]);
     }
     LOG_INFO("CRT: %s settings restored to defaults", s_gameName.c_str());
+}
+
+void crt_apply_beam_knobs()
+{
+    beam_cfg.linewidth = s_knob[K_LINE_WIDTH];
+    beam_cfg.corner_strength = s_knob[K_ENDPOINT];
 }

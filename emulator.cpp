@@ -336,7 +336,9 @@ void emu_update()
 	}
 
 	// Run one 60 Hz frame of the game. The DVG fills the beam lists when the
-	// game strobes VGGO; they stay retained until the next strobe.
+	// game strobes VGGO; they stay retained until the next strobe. The Vector
+	// lines knobs go in first: each line takes its width as it is drawn.
+	crt_apply_beam_knobs();
 	run_asteroid();
 	video_update(1);
 	mixer_update();

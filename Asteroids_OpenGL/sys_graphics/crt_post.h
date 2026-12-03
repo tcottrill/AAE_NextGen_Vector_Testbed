@@ -22,15 +22,17 @@
 //   5 brightness, 6 persistence, 7 persist_ms, 8 persist_tail,
 //   9 persist_tail_ms, 10 white_boost, 11 white_threshold, 12 white_curve,
 //   13 bloom, 14 bloom_spread, 15 bloom_tail, 16 bloom_core, 17 bloom_gain,
-//   18 hdr_paper_white, 19 hdr_beam_peak (nits; Vulkan HDR output only)
-enum { CRT_KNOB_COUNT = 20 };
+//   18 hdr_paper_white, 19 hdr_beam_peak (nits; Vulkan HDR output only),
+//   20 line_width, 21 endpoint_size (beam geometry; apply with crt_apply_beam_knobs)
+enum { CRT_KNOB_COUNT = 22 };
 // Knob indices for crt_get_knob (the Vulkan pass reads them this way).
 enum CrtKnob {
     CRT_K_BLUR_H, CRT_K_BLUR_V, CRT_K_HAL, CRT_K_HAL_R, CRT_K_CONTRAST, CRT_K_BRIGHT,
     CRT_K_PERSIST, CRT_K_PERSIST_MS, CRT_K_TAIL, CRT_K_TAIL_MS,
     CRT_K_WBOOST, CRT_K_WTHRESH, CRT_K_WCURVE,
     CRT_K_BLOOM, CRT_K_BSPREAD, CRT_K_BTAIL, CRT_K_BCORE, CRT_K_BGAIN,
-    CRT_K_HDR_PAPER, CRT_K_HDR_PEAK
+    CRT_K_HDR_PAPER, CRT_K_HDR_PEAK,
+    CRT_K_LINE_WIDTH, CRT_K_ENDPOINT
 };
 // Bumped whenever the afterglow must be dropped (a game change). A renderer
 // that keeps its own phosphor state clears it when this changes.
@@ -61,3 +63,8 @@ float crt_get_knob(int idx);
 void  crt_set_knob(int idx, float v);        // clamps and saves to the ini
 void  crt_knob_range(int idx, float* lo, float* hi, float* step);
 void  crt_restore_defaults();                // this game's knobs, saved to the ini
+
+// Copies the Vector lines knobs (line width, endpoint size) into beam_cfg.
+// They apply whether or not the CRT effects are on. Call before each emulated
+// frame: a line takes its width when the game draws it.
+void  crt_apply_beam_knobs();

@@ -116,6 +116,7 @@ static void build_controls(HWND wnd, int dpi)
         { CRT_K_WBOOST,  L"White level" },
         { CRT_K_BLOOM,   L"Bloom" },
         { CRT_K_HDR_PAPER, L"HDR output (Vulkan, Settings > HDR Output)" },
+        { CRT_K_LINE_WIDTH, L"Vector lines" },
     };
     const int rowW = labelW + sliderW + S(8) + valueW;
     size_t nextSection = 0;
