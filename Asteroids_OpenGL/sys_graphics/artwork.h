@@ -13,7 +13,10 @@
 
 #include "sys_gl.h"
 
-bool art_init();
+// vulkan = true: no GL objects; art_load_game decodes the layers and hands
+// them to the Vulkan renderer (vkr_art_set_layer), which draws them. The
+// switches and the *_active queries work the same in both modes.
+bool art_init(bool vulkan = false);
 void art_shutdown();
 
 // Load the running game's artwork (game is GAME_ASTEROID etc.). Missing files
@@ -31,7 +34,7 @@ void art_set_shots_textured(bool on);
 // Layers that are both switched on and loaded for this game.
 bool art_backdrop_active();
 bool art_overlay_active();
-GLuint art_shot_texture();   // 0 when textured shots are off or shot.png is missing
+GLuint art_shot_texture();   // 0 when textured shots are off or shot.png is missing (1 under Vulkan when on)
 
 // Draw the backdrop into the viewport (x, y, w, h) of the bound framebuffer,
 // replacing what is there (half brightness, as AAE).

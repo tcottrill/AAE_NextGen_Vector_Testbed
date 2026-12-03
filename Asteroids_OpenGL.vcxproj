@@ -121,7 +121,7 @@
       <ConformanceMode>true</ConformanceMode>
       <LanguageStandard>stdcpp17</LanguageStandard>
       <LanguageStandard_C>stdc17</LanguageStandard_C>
-      <AdditionalIncludeDirectories>./Asteroids_OpenGL/;./Asteroids_OpenGL/sys_fileio;./Asteroids_OpenGL/sys_general;./Asteroids_OpenGL/sys_input;./Asteroids_OpenGL/sys_graphics;./Asteroids_OpenGL/cpu_code;./;./Asteroids_OpenGL/sys_audio;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>./Asteroids_OpenGL/;./Asteroids_OpenGL/sys_fileio;./Asteroids_OpenGL/sys_general;./Asteroids_OpenGL/sys_input;./Asteroids_OpenGL/sys_graphics;./Asteroids_OpenGL/cpu_code;./;./Asteroids_OpenGL/sys_audio;./Asteroids_OpenGL/sys_graphics/vk;./Asteroids_OpenGL/3rdparty;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
@@ -192,6 +192,11 @@
     <ClInclude Include="crt_dialog.h" />
     <ClInclude Include="Asteroids_OpenGL\spacduel.h" />
     <ClInclude Include="Asteroids_OpenGL\solarq.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\vk\sys_vk.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\vk\hdr_output_vk.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\vk\render_target_vk.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\vk\sys_window.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\vk\vk_renderer.h" />
     <ClInclude Include="Asteroids_OpenGL\cpu_code\ccpu.h" />
     <ClInclude Include="Asteroids_OpenGL\deftypes.h" />
     <ClInclude Include="Asteroids_OpenGL\er2055.h" />
@@ -261,6 +266,11 @@
     <ClCompile Include="crt_dialog.cpp" />
     <ClCompile Include="Asteroids_OpenGL\spacduel.cpp" />
     <ClCompile Include="Asteroids_OpenGL\solarq.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\vk\sys_vk.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\vk\hdr_output_vk.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\vk\render_target_vk.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\vk\vk_present_win32.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\vk\vk_renderer.cpp" />
     <ClCompile Include="Asteroids_OpenGL\cpu_code\ccpu.cpp" />
     <ClCompile Include="Asteroids_OpenGL\er2055.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_audio\c012294.c" />
@@ -268,6 +278,122 @@
     <ClCompile Include="Asteroids_OpenGL\sys_input\rawinput.cpp" />
     <ClCompile Include="emulator.cpp" />
     <ClCompile Include="winmain.cpp" />
+  </ItemGroup>
+  <!-- Vulkan shaders: compiled by the bundled tools\glslc.exe (from AAE) into $(OutDir)shaders\vk\ next to the exe. -->
+  <ItemGroup>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_join.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_join.vert">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_line.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_line.vert">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_shot_tex.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_shot.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_shot.vert">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_down.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_pre.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_up.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\crt.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\fs_quad.vert">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\hdr_output_vk.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\hdr_output_vk.vert">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\phos.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\tex_tint.frag">
+      <Command>if not exist "$(OutDir)shaders\vk" mkdir "$(OutDir)shaders\vk"
+"$(ProjectDir)tools\glslc.exe" "%(FullPath)" -o "$(OutDir)shaders\vk\%(Filename)%(Extension).spv"</Command>
+      <Outputs>$(OutDir)shaders\vk\%(Filename)%(Extension).spv</Outputs>
+      <AdditionalInputs>$(ProjectDir)tools\glslc.exe;$(ProjectDir)Asteroids_OpenGL\shaders\vk\beam_common.glsl</AdditionalInputs>
+      <Message>glslc %(Filename)%(Extension)</Message>
+    </CustomBuild>
+    <None Include="Asteroids_OpenGL\shaders\vk\beam_common.glsl" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

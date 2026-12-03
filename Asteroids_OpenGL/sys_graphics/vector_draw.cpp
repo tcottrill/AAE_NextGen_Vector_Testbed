@@ -291,7 +291,7 @@ void beam_set_shot_texture(unsigned int tex)
 
 void beam_add_shot(float ex, float ey, int intensity, rgb_t col)
 {
-    if (g_shotTex && progShotTex) {
+    if (g_shotTex) {
         // AAE cache_tex_color: masked colour plus gain, intensity as alpha.
         rgb_t c = modulate_color(col, intensity, beam_cfg.gain);
         if ((c & 0x00FFFFFFu) == 0) return;
@@ -321,11 +321,18 @@ void beam_clear()
 }
 
 // ----------------------------- draw -----------------------------------------
-void beam_draw_all(const mat4& proj, bool additive)
+float beam_aa()
 {
-    if (!progLine) return;
-    const float uAA = (beam_cfg.line_smoothing > 0.0001f) ? beam_cfg.line_smoothing : 0.0001f;
+    return (beam_cfg.line_smoothing > 0.0001f) ? beam_cfg.line_smoothing : 0.0001f;
+}
 
+const std::vector<BeamLine>& beam_lines() { return g_lines; }
+const std::vector<BeamJoin>& beam_joins() { return g_joins; }
+const std::vector<BeamShot>& beam_shots() { return g_shots; }
+const std::vector<BeamShot>& beam_tex_shots() { return g_texShots; }
+
+bool beam_prepare(bool additive)
+{
     g_joins.clear();
     for (const auto& kv : g_verts) {
         const VertAccum& v = kv.second;
@@ -334,15 +341,27 @@ void beam_draw_all(const mat4& proj, bool additive)
             g_joins.push_back({ v.pos, r, v.color });
     }
 
-    if (g_lines.empty() && g_joins.empty() && g_shots.empty() && g_texShots.empty()) return;
+    if (g_lines.empty() && g_joins.empty() && g_shots.empty() && g_texShots.empty()) return false;
 
-    glEnable(GL_BLEND);
     if (!additive) {
         // Black-and-white: darkest first so brighter beams win under alpha-over.
         std::sort(g_lines.begin(), g_lines.end(),
             [](const BeamLine& a, const BeamLine& b) { return (uint32_t)a.color < (uint32_t)b.color; });
         std::sort(g_joins.begin(), g_joins.end(),
             [](const BeamJoin& a, const BeamJoin& b) { return (uint32_t)a.color < (uint32_t)b.color; });
+    }
+    return true;
+}
+
+void beam_draw_all(const mat4& proj, bool additive)
+{
+    if (!progLine) return;
+    const float uAA = beam_aa();
+
+    if (!beam_prepare(additive)) return;
+
+    glEnable(GL_BLEND);
+    if (!additive) {
         glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
     else {

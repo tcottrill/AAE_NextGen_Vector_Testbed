@@ -239,6 +239,9 @@ static float s_knob[CRT_KNOB_COUNT];
 static bool  s_enabled = true;
 static std::string s_gameSection = "crt_asteroid";   // per-game afterglow/bloom knobs
 static std::string s_gameName = "Asteroids";
+static unsigned s_afterglowEpoch = 0;
+// The public CrtKnob order must match k_knobs.
+static_assert(CRT_K_BCORE == CRT_KNOB_COUNT - 1, "CrtKnob out of step with k_knobs");
 
 
 enum { K_BLUR_H, K_BLUR_V, K_HAL, K_HAL_R, K_CONTRAST, K_BRIGHT,
@@ -684,10 +687,13 @@ void crt_set_game(const char* key, const char* displayName)
     }
     // The other game's afterglow must not carry over.
     if (s_phosTex[0]) destroy_phosphor();
+    ++s_afterglowEpoch;
     LOG_INFO("CRT: settings for %s (%s)", s_gameName.c_str(), s_enabled ? "on" : "off");
 }
 
 const char* crt_game_name() { return s_gameName.c_str(); }
+
+unsigned crt_afterglow_epoch() { return s_afterglowEpoch; }
 
 bool crt_get_enabled() { return s_enabled; }
 

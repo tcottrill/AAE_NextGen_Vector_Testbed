@@ -22,6 +22,16 @@
 //   5 brightness, 6 persistence, 7 persist_ms, 8 persist_tail,
 //   9 persist_tail_ms, 10 bloom, 11 bloom_spread, 12 bloom_tail, 13 bloom_core
 enum { CRT_KNOB_COUNT = 17 };
+// Knob indices for crt_get_knob (the Vulkan pass reads them this way).
+enum CrtKnob {
+    CRT_K_BLUR_H, CRT_K_BLUR_V, CRT_K_HAL, CRT_K_HAL_R, CRT_K_CONTRAST, CRT_K_BRIGHT,
+    CRT_K_PERSIST, CRT_K_PERSIST_MS, CRT_K_TAIL, CRT_K_TAIL_MS,
+    CRT_K_WBOOST, CRT_K_WTHRESH, CRT_K_WCURVE,
+    CRT_K_BLOOM, CRT_K_BSPREAD, CRT_K_BTAIL, CRT_K_BCORE
+};
+// Bumped whenever the afterglow must be dropped (a game change). A renderer
+// that keeps its own phosphor state clears it when this changes.
+unsigned crt_afterglow_epoch();
 // Index of the first afterglow/bloom knob (the dialog puts a heading above it).
 enum { CRT_KNOB_FIRST_PHOSPHOR = 6 };
 

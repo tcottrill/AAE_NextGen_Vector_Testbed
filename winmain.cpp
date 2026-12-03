@@ -145,9 +145,9 @@ void win_get_client_size(int* w, int* h)
 }
 
 // -----------------------------------------------------------------------------
-// Settings > Renderer (OpenGL / Vulkan). Stored in game.ini [main] renderer.
-// Only the OpenGL backend exists so far; a Vulkan choice is saved and the
-// program keeps drawing with OpenGL until the Vulkan backend is added.
+// Settings > Renderer (OpenGL / Vulkan). Stored in game.ini [main] renderer
+// and read by emu_init before any graphics start, so a change applies the
+// next time the program starts (emulator.cpp; Vulkan: vk_renderer.cpp).
 // -----------------------------------------------------------------------------
 static RendererKind g_renderer = RENDERER_OPENGL;
 
@@ -224,8 +224,6 @@ static void LoadRendererSetting()
 
 	g_renderer = (get_config_int("main", "renderer", RENDERER_OPENGL) == RENDERER_VULKAN)
 		? RENDERER_VULKAN : RENDERER_OPENGL;
-	if (g_renderer == RENDERER_VULKAN)
-		LOG_INFO("Renderer setting is Vulkan; Vulkan backend not built yet, using OpenGL");
 	UpdateRendererMenu();
 }
 
@@ -237,14 +235,11 @@ static void SelectRenderer(HWND hWnd, RendererKind r)
 	UpdateRendererMenu();
 	LOG_INFO("Renderer set to %s", r == RENDERER_VULKAN ? "Vulkan" : "OpenGL");
 
-	if (r == RENDERER_VULKAN)
-	{
-		MessageBoxA(hWnd,
-			"Vulkan is saved as the renderer.\n\n"
-			"The Vulkan backend is not in this build yet, so the game keeps "
-			"drawing with OpenGL.",
-			"Renderer", MB_ICONINFORMATION | MB_OK);
-	}
+	MessageBoxA(hWnd,
+		r == RENDERER_VULKAN
+			? "Vulkan is saved as the renderer. It takes over the next time the program starts."
+			: "OpenGL is saved as the renderer. It takes over the next time the program starts.",
+		"Renderer", MB_ICONINFORMATION | MB_OK);
 }
 
 // -----------------------------------------------------------------------------

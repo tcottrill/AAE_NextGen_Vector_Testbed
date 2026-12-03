@@ -41,6 +41,7 @@
 #include "MathUtils.h"
 #include "winmain.h"
 #include "crt_post.h"
+#include "vk_renderer.h"
 
 // Debug primitive Drawing Code
 #include "debug_draw.h"
@@ -200,6 +201,21 @@ static int current_game_index()
 
 static bool g_emuReady = false;
 
+// Settings > Renderer, as read at start-up. true = the Vulkan chain
+// (vk_renderer.cpp) draws every frame and no GL context exists.
+static bool g_vulkan = false;
+
+// What the Vulkan chain needs for one frame (the GL code reads the same values).
+static VkrFrame vk_frame(double elapsedSeconds)
+{
+	const GameRect& r = g_gameRect[current_game_index()];
+	VkrFrame f;
+	f.rectLeft = r.left; f.rectRight = r.right; f.rectBottom = r.bottom; f.rectTop = r.top;
+	f.keepAspect = win_get_keep_aspect();
+	f.elapsedSeconds = elapsedSeconds;
+	return f;
+}
+
 // Load the running game's afterglow and bloom settings into the CRT pass.
 static void crt_select_game()
 {
@@ -303,6 +319,7 @@ static void present_game_frame(double elapsedSeconds)
 void emu_redraw()
 {
 	if (!g_emuReady) return;
+	if (g_vulkan) { vkr_redraw(vk_frame(0.0)); return; }
 	present_game_frame(0.0);
 	GLSwapBuffers();
 }
@@ -312,7 +329,8 @@ void emu_update()
 	if (!g_emuReady)
 	{
 		if (throttle) FrameLimiter::Throttle();
-		GLSwapBuffers();
+		if (g_vulkan) vkr_present_blank();
+		else GLSwapBuffers();
 		return;
 	}
 
@@ -321,6 +339,15 @@ void emu_update()
 	run_asteroid();
 	video_update(1);
 	mixer_update();
+
+	if (g_vulkan)
+	{
+		// Records and submits the whole frame; presents at the end. The
+		// throttle then holds the loop to 60 Hz as it does for GL.
+		vkr_render_frame(vk_frame(1.0 / 60.0));
+		if (throttle) FrameLimiter::Throttle();
+		return;
+	}
 
 	render_game_to_fbo();
 	present_game_frame(1.0 / 60.0);   // one emulated 60 Hz frame
@@ -339,26 +366,36 @@ void emu_init()
 
 	LOG_INFO("emu_init: starting");
 
-	if (!OpenGL3Enable())
+	// game.ini first: Settings > Renderer decides which graphics API starts.
+	setup_config();
+	if (get_config_int("main", "renderer", 0) == 1)
 	{
-		LOG_ERROR("emu_init: OpenGL init failed");
-		ok = false;
+		g_vulkan = vkr_init();
+		if (!g_vulkan)
+		{
+			LOG_ERROR("emu_init: Vulkan could not start; using OpenGL");
+			MessageBoxA(win_get_window(),
+				"Vulkan could not start on this system, so the game is drawn with OpenGL.\n\n"
+				"The reason is in emulatorlog.txt.",
+				"Renderer", MB_ICONEXCLAMATION | MB_OK);
+		}
 	}
-	ViewOrtho(SCREEN_W, SCREEN_H);
-	glEnable(GL_BLEND);
-	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	// Fast Poly Init
-	if (ok && !g_polyInit)
+	LOG_INFO("emu_init: renderer %s", g_vulkan ? "Vulkan" : "OpenGL");
+
+	if (!g_vulkan)
 	{
+		if (!OpenGL3Enable())
+		{
+			LOG_ERROR("emu_init: OpenGL init failed");
+			ok = false;
+		}
+		ViewOrtho(SCREEN_W, SCREEN_H);
+		glEnable(GL_BLEND);
+		glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 	}
 
-	// Load the bezel texture
-	if (ok)
-	{
-	}
-
-	// LOAD Font
-	if (ok && !g_fontInit)
+	// LOAD Font (OpenGL only; nothing draws it yet in either renderer)
+	if (ok && !g_vulkan && !g_fontInit)
 	{
 		g_font = new BMFont(SCREEN_W, SCREEN_H);
 		g_font->setPath("assets\\");
@@ -371,19 +408,9 @@ void emu_init()
 			ok = false;
 		}
 	}
-	// Load texture before this. vector_draw needs to be used in emulator.cpp
-	//
-	// load the fire texture here
-	if (ok)
-	{
-	}
-
 	// The rest of init depends on ok
 	if (ok)
 	{
-		LOG_INFO("CALLING CONFIG");
-		setup_config();
-
 		// Configure audio from Settings (INI) and keep GameOptions/RunningMachine in sync.
 		int sr = config.audio_samplerate;
 		if (sr < 8000) sr = 44100;
@@ -419,9 +446,21 @@ void emu_init()
 		beam_cfg.line_smoothing = get_config_float("main", "line_smoothing", 1.0f);
 		beam_cfg.corner_strength = get_config_float("main", "corner_strength", 0.85f);
 		beam_cfg.fire_point_size = (float)get_config_int("main", "fire_point_size", 12);
-		beam_init();
-
 		load_game_rects();
+
+		if (g_vulkan)
+		{
+			// The Vulkan chain made its own targets and pipelines in vkr_init;
+			// the CRT settings and artwork are shared with the GL path.
+			crt_select_game();
+			art_init(true);
+			art_select_game();
+		}
+	}
+
+	if (ok && !g_vulkan)
+	{
+		beam_init();
 
 		g_vecFbo = new multifbo(VEC_FBO_SIZE, VEC_FBO_SIZE, 1, 0, fboFilter::Linear);
 		g_gameFbo = new multifbo(GAME_FBO_W, GAME_FBO_H, 1, 0, fboFilter::Trilinear);
@@ -490,6 +529,7 @@ void emu_end()
 	delete g_vecFbo;
 	g_vecFbo = nullptr;
 	beam_shutdown();
+	vkr_shutdown();   // no-op under OpenGL
 	FrameLimiter::Shutdown();
 	end_asteroid();   // before the mixer goes: it stops samples and the POKEY stream
 	mixer_end();

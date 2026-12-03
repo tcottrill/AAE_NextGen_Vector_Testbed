@@ -10,6 +10,7 @@
 
 #include "colordefs.h"     // rgb_t
 #include "MathUtils.h"     // aae::math::vec2 / mat4
+#include <vector>
 
 // Beam look settings (AAE's config.linewidth / gain / line_smoothing /
 // corner_strength / fire_point_size). Loaded from game.ini by emu_init.
@@ -53,11 +54,24 @@ void beam_add_shot(float ex, float ey, int intensity, rgb_t col);
 
 // Shot style: 0 = procedural beam sprite; a texture = AAE's textured shots
 // (shot.png x colour, additive, radial edge fade). Takes effect for shots
-// added after the call.
+// added after the call. Under Vulkan any non-zero value selects the textured
+// list; the Vulkan renderer draws it with its own copy of the shot texture.
 void beam_set_shot_texture(unsigned int tex);
 
 void beam_clear();
 // additive = false: black-and-white monitor (sorted alpha-over, as AAE B/W).
 void beam_draw_all(const aae::math::mat4& proj, bool additive = false);
+
+// Shared by both renderers: builds this frame's joins and end caps from the
+// lines and, for alpha-over (additive = false), sorts lines and joins darkest
+// first. beam_draw_all (OpenGL) calls it; the Vulkan renderer calls it and
+// then reads the lists below. Returns false when there is nothing to draw.
+bool beam_prepare(bool additive);
+const std::vector<BeamLine>& beam_lines();
+const std::vector<BeamJoin>& beam_joins();
+const std::vector<BeamShot>& beam_shots();       // procedural shots
+const std::vector<BeamShot>& beam_tex_shots();   // textured shots (shot texture set)
+// The beam look settings, in the units the shaders take.
+float beam_aa();                                  // line_smoothing, floored at 0.0001
 
 #endif // VECTOR_DRAW_H
