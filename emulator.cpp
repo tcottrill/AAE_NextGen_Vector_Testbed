@@ -187,9 +187,10 @@ static GameRect g_gameRect[GAME_COUNT] = {
 	{ 0.0f, 1024.0f, -225.0f, 1067.0f },   // asteroid (AAE video_vecsim.ini)
 	{ 0.0f, 1024.0f, -200.0f, 1050.0f },   // astdelux
 	{ 0.0f, 1024.0f,    0.0f, 1024.0f },   // spacduel: AVG, drawn over the whole texture (MAME vector mapping)
+	{ 0.0f, 1024.0f,    0.0f, 1024.0f },   // solarq: 1024x768 visible area, stretched over the texture by solarq.cpp
 };
-static const char* g_gameKey[GAME_COUNT] = { "asteroid", "astdelux", "spacduel" };
-static const char* g_gameName[GAME_COUNT] = { "Asteroids", "Asteroids Deluxe", "Space Duel" };
+static const char* g_gameKey[GAME_COUNT] = { "asteroid", "astdelux", "spacduel", "solarq" };
+static const char* g_gameName[GAME_COUNT] = { "Asteroids", "Asteroids Deluxe", "Space Duel", "Solar Quest" };
 
 static int current_game_index()
 {

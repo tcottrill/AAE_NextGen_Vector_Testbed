@@ -196,7 +196,7 @@ static void UpdateGameMenu()
 	HMENU menu = GetMenu(g_hWnd);
 	if (!menu) return;
 	// One item per game; their IDs are not contiguous, so no radio range.
-	const UINT ids[GAME_COUNT] = { IDM_GAME_ASTEROID, IDM_GAME_ASTDELUX, IDM_GAME_SPACDUEL };
+	const UINT ids[GAME_COUNT] = { IDM_GAME_ASTEROID, IDM_GAME_ASTDELUX, IDM_GAME_SPACDUEL, IDM_GAME_SOLARQ };
 	for (int g = 0; g < GAME_COUNT; g++)
 		CheckMenuItem(menu, ids[g], MF_BYCOMMAND | (emu_get_game() == g ? MF_CHECKED : MF_UNCHECKED));
 }
@@ -530,6 +530,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		case IDM_GAME_SPACDUEL:
 			SelectGame(GAME_SPACDUEL);
+			return 0;
+
+		case IDM_GAME_SOLARQ:
+			SelectGame(GAME_SOLARQ);
 			return 0;
 
 		case IDM_CRT_EFFECTS:

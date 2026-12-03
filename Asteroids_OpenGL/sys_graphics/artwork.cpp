@@ -21,6 +21,9 @@ static const struct {
 	{ { "artwork\\astdelux.zip", "astdelux.png" },
 	  { "artwork\\custom.zip",   "astdelux_overlay.png" }, kShot },   // astdelux
 	{ kNone, kNone, kNone },                                          // spacduel
+	{ { "artwork\\solarq_aae.zip", "solarquest_backdrop.png" },
+	  { "artwork\\solarq_aae.zip", "solarquest_overlay.png" },
+	  { "artwork\\solarq_aae.zip", "cineshot.png" } },                // solarq
 };
 
 static std::unique_ptr<TEX> s_backdrop, s_overlay, s_shot;

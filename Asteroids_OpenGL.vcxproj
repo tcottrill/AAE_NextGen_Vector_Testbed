@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32">
@@ -191,6 +191,8 @@
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\artwork.h" />
     <ClInclude Include="crt_dialog.h" />
     <ClInclude Include="Asteroids_OpenGL\spacduel.h" />
+    <ClInclude Include="Asteroids_OpenGL\solarq.h" />
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\ccpu.h" />
     <ClInclude Include="Asteroids_OpenGL\deftypes.h" />
     <ClInclude Include="Asteroids_OpenGL\er2055.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_audio\c012294.h" />
@@ -258,6 +260,8 @@
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\artwork.cpp" />
     <ClCompile Include="crt_dialog.cpp" />
     <ClCompile Include="Asteroids_OpenGL\spacduel.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\solarq.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\ccpu.cpp" />
     <ClCompile Include="Asteroids_OpenGL\er2055.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_audio\c012294.c" />
     <ClCompile Include="Asteroids_OpenGL\sys_audio\pokey_lite.cpp" />
