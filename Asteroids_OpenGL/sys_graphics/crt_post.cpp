@@ -190,6 +190,8 @@ uniform sampler2D uSrc;    // the lower (smaller) level, unit 0
 uniform sampler2D uAdd;    // same-size down level re-injected, unit 1
 uniform vec2  uHalfPixel;  // 0.5/srcSize * spread
 uniform float uAddWeight;
+uniform float uGain;       // output gain (final pass only; 1 elsewhere)
+uniform float uMax;        // output ceiling (1.0 on the final pass, as AAE's RGB8 glow buffer)
 void main(){
     vec3 sum = texture(uSrc, vUV + vec2(-uHalfPixel.x * 2.0, 0.0)).rgb;
     sum += texture(uSrc, vUV + vec2(-uHalfPixel.x,  uHalfPixel.y)).rgb * 2.0;
@@ -200,7 +202,7 @@ void main(){
     sum += texture(uSrc, vUV + vec2(0.0, -uHalfPixel.y * 2.0)).rgb;
     sum += texture(uSrc, vUV + vec2(-uHalfPixel.x, -uHalfPixel.y)).rgb * 2.0;
     vec3 v = sum * (1.0 / 12.0) + texture(uAdd, vUV).rgb * uAddWeight;
-    fragColor = vec4(v, 1.0);
+    fragColor = vec4(min(v * uGain, vec3(uMax)), 1.0);
 }
 )";
 
@@ -233,6 +235,15 @@ static const struct { const char* key; const char* label; float step, lo, hi, de
     { "bloom_spread",    "Bloom spread",     0.05f, 0.5f,   4.0f,     1.00f },
     { "bloom_tail",      "Bloom tail",       0.05f, 0.0f,   1.5f,     0.60f },
     { "bloom_core",      "Bloom core",       0.05f, 0.0f,   2.0f,     0.00f },
+    // As AAE's glow2_gain: multiplies the finished pyramid, which is then
+    // clamped at 1.0, so a high gain blows the core out and lifts the tail.
+    { "bloom_gain",      "Bloom gain",       0.25f, 1.0f,   20.0f,    1.00f },
+    // Vulkan HDR output only (Settings > HDR Output, Windows HDR on). Paper
+    // white is the brightness of picture value 1.0 (a normal line); the beam
+    // peak is where brighter values (overdriven dots) start to roll off. Both
+    // are capped at the display's reported maximum.
+    { "hdr_paper_white", "Paper white (nits)", 10.0f, 80.0f, 480.0f,  150.0f },
+    { "hdr_beam_peak",   "Beam peak (nits)",   50.0f, 200.0f, 4000.0f, 1000.0f },
 };
 
 static float s_knob[CRT_KNOB_COUNT];
@@ -241,11 +252,11 @@ static std::string s_gameSection = "crt_asteroid";   // per-game afterglow/bloom
 static std::string s_gameName = "Asteroids";
 static unsigned s_afterglowEpoch = 0;
 // The public CrtKnob order must match k_knobs.
-static_assert(CRT_K_BCORE == CRT_KNOB_COUNT - 1, "CrtKnob out of step with k_knobs");
+static_assert(CRT_K_HDR_PEAK == CRT_KNOB_COUNT - 1, "CrtKnob out of step with k_knobs");
 
 
 enum { K_BLUR_H, K_BLUR_V, K_HAL, K_HAL_R, K_CONTRAST, K_BRIGHT,
-       K_PERSIST, K_PERSIST_MS, K_TAIL, K_TAIL_MS, K_WBOOST, K_WTHRESH, K_WCURVE, K_BLOOM, K_BSPREAD, K_BTAIL, K_BCORE };
+       K_PERSIST, K_PERSIST_MS, K_TAIL, K_TAIL_MS, K_WBOOST, K_WTHRESH, K_WCURVE, K_BLOOM, K_BSPREAD, K_BTAIL, K_BCORE, K_BGAIN, K_HDR_PAPER, K_HDR_PEAK };
 
 static float clamp_knob(int i, float v)
 {
@@ -260,7 +271,7 @@ static GLuint s_vao = 0, s_vbo = 0;
 static GLuint s_crtProg = 0, s_phosProg = 0, s_preProg = 0, s_downProg = 0, s_upProg = 0;
 static GLint uCrtSrcSize, uCrtBlurH, uCrtBlurV, uCrtHal, uCrtHalR, uCrtContrast,
              uCrtBright, uCrtPersist, uCrtTail, uCrtBloomAmt;
-static GLint uPhosDecay, uPhosBoost, uPhosThresh, uPhosCurve, uPrePersist, uPreTail, uDownHalf, uUpHalf, uUpWeight;
+static GLint uPhosDecay, uPhosBoost, uPhosThresh, uPhosCurve, uPrePersist, uPreTail, uDownHalf, uUpHalf, uUpWeight, uUpGain, uUpMax;
 
 static GLuint s_phosTex[2] = { 0, 0 };    // fast RGB + white weight, ping-pong
 static GLuint s_phosSlow[2] = { 0, 0 };   // slow tail RGB, ping-pong with s_phosTex
@@ -495,6 +506,8 @@ static void update_bloom(GLuint srcTex, bool persistOn)
         target(s_bloomUp[l], l);
         glUniform2f(uUpHalf, 0.5f / (float)s_bloomLW[l + 1] * spread, 0.5f / (float)s_bloomLH[l + 1] * spread);
         glUniform1f(uUpWeight, l == 0 ? s_knob[K_BCORE] : s_knob[K_BTAIL]);
+        glUniform1f(uUpGain, l == 0 ? s_knob[K_BGAIN] : 1.0f);
+        glUniform1f(uUpMax, l == 0 ? 1.0f : 65504.0f);
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, s_bloomDown[l]);
         glActiveTexture(GL_TEXTURE0);
@@ -579,6 +592,8 @@ bool crt_init()
         glUniform1i(glGetUniformLocation(s_upProg, "uAdd"), 1);
         uUpHalf   = glGetUniformLocation(s_upProg, "uHalfPixel");
         uUpWeight = glGetUniformLocation(s_upProg, "uAddWeight");
+        uUpGain   = glGetUniformLocation(s_upProg, "uGain");
+        uUpMax    = glGetUniformLocation(s_upProg, "uMax");
     }
     else {
         LOG_ERROR("CRT: bloom shaders unavailable; bloom disabled");

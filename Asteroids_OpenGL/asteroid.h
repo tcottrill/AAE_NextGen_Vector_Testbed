@@ -10,8 +10,8 @@
 #include "cpu_fw.h"
 
 // Games this driver runs (Settings > Game).
-enum { GAME_ASTEROID = 0, GAME_ASTDELUX = 1, GAME_SPACDUEL = 2, GAME_SOLARQ = 3 };
-enum { GAME_COUNT = 4 };
+enum { GAME_ASTEROID = 0, GAME_ASTDELUX = 1, GAME_SPACDUEL = 2, GAME_SOLARQ = 3, GAME_STARWARS = 4 };
+enum { GAME_COUNT = 5 };
 
 // Driver entry points
 int  init_asteroid(int game);    // returns 1 on success

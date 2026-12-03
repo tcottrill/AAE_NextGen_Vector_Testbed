@@ -60,6 +60,9 @@
     <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_z80.h">
       <Filter>Source Files\cpu_code</Filter>
     </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_m6809.h">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClInclude>
     <ClInclude Include="Asteroids_OpenGL\cpu_code\timer.h">
       <Filter>Source Files\cpu_code</Filter>
     </ClInclude>
@@ -264,6 +267,9 @@
     <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_z80.cpp">
       <Filter>Source Files\cpu_code</Filter>
     </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_m6809.cpp">
+      <Filter>Source Files\cpu_code</Filter>
+    </ClCompile>
     <ClCompile Include="Asteroids_OpenGL\cpu_code\timer.cpp">
       <Filter>Source Files\cpu_code</Filter>
     </ClCompile>
@@ -378,6 +384,30 @@
     <ClCompile Include="Asteroids_OpenGL\solarq.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\starwars.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\starwars_snd.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\tms5220.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\riot6532.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
+    <ClInclude Include="Asteroids_OpenGL\starwars.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\starwars_snd.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\tms5220.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\riot6532.h">
+      <Filter>Source Files</Filter>
+    </ClInclude>
     <ClCompile Include="Asteroids_OpenGL\cpu_code\ccpu.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

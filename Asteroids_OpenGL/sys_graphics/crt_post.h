@@ -20,20 +20,21 @@
 // Knob order, as in PetGPT's dialog (its scanline ripple is left out):
 //   0 blur_h, 1 blur_v, 2 halation, 3 halation_radius, 4 contrast,
 //   5 brightness, 6 persistence, 7 persist_ms, 8 persist_tail,
-//   9 persist_tail_ms, 10 bloom, 11 bloom_spread, 12 bloom_tail, 13 bloom_core
-enum { CRT_KNOB_COUNT = 17 };
+//   9 persist_tail_ms, 10 white_boost, 11 white_threshold, 12 white_curve,
+//   13 bloom, 14 bloom_spread, 15 bloom_tail, 16 bloom_core, 17 bloom_gain,
+//   18 hdr_paper_white, 19 hdr_beam_peak (nits; Vulkan HDR output only)
+enum { CRT_KNOB_COUNT = 20 };
 // Knob indices for crt_get_knob (the Vulkan pass reads them this way).
 enum CrtKnob {
     CRT_K_BLUR_H, CRT_K_BLUR_V, CRT_K_HAL, CRT_K_HAL_R, CRT_K_CONTRAST, CRT_K_BRIGHT,
     CRT_K_PERSIST, CRT_K_PERSIST_MS, CRT_K_TAIL, CRT_K_TAIL_MS,
     CRT_K_WBOOST, CRT_K_WTHRESH, CRT_K_WCURVE,
-    CRT_K_BLOOM, CRT_K_BSPREAD, CRT_K_BTAIL, CRT_K_BCORE
+    CRT_K_BLOOM, CRT_K_BSPREAD, CRT_K_BTAIL, CRT_K_BCORE, CRT_K_BGAIN,
+    CRT_K_HDR_PAPER, CRT_K_HDR_PEAK
 };
 // Bumped whenever the afterglow must be dropped (a game change). A renderer
 // that keeps its own phosphor state clears it when this changes.
 unsigned crt_afterglow_epoch();
-// Index of the first afterglow/bloom knob (the dialog puts a heading above it).
-enum { CRT_KNOB_FIRST_PHOSPHOR = 6 };
 
 bool  crt_init();       // after the GL context; reads the ini. false = shaders failed (plain blit is used)
 void  crt_shutdown();

@@ -7,6 +7,7 @@
 #include "cpu_fw.h"
 #include "cpu_z80.h"
 #include "cpu_6502.h"
+#include "cpu_m6809.h"
 
 #define CPU_NONE  0
 #define CPU_M6502  1
@@ -53,8 +54,10 @@ constexpr auto CPU2 = 2;
 
 extern unsigned char* GI[4];
 extern cpu_6502* m_cpu_6502[4];
+extern cpu_m6809* m_cpu_6809[4];
 
 void init6502(struct MemoryReadByte* read, struct MemoryWriteByte* write, int mem_top, int cpunum);
+void init6809(struct MemoryReadByte* read, struct MemoryWriteByte* write, int cpunum);
 extern void init_z80(struct MemoryReadByte *read, struct MemoryWriteByte *write, struct z80PortRead *portread, struct z80PortWrite *portwrite, int cpunum);
 
 //Return the active CPU number
@@ -95,6 +98,10 @@ extern void init_cpu_config();
 extern int cpu_scale_by_cycles(int val);
 
 extern void cpu_do_int_imm(int cpunum, int int_type);
+// End the running CPU's timeslice after the current instruction (6809 only; MAME synchronize())
+void cpu_yield(void);
+// Run `callback` at the end of every cpu_reset(cpunum) (machine-reset hook); nullptr clears it
+void cpu_set_reset_callback(int cpunum, void (*callback)());
 // Cycles since power-on, including the slice now running
 long long cpu_get_eterna_ticks(int cpunum);
 void cpu_clear_pending_interrupts(int cpunum);

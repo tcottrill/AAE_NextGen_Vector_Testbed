@@ -25,6 +25,7 @@
 #include "pokey_lite.h"
 #include "spacduel.h"
 #include "solarq.h"
+#include "starwars.h"
 
 #include <vector>
 #include <string>
@@ -1160,6 +1161,7 @@ void run_asteroid()
 {
 	if (g_game == GAME_SPACDUEL) { run_spacduel(); return; }
 	if (g_game == GAME_SOLARQ) { run_solarq(); return; }
+	if (g_game == GAME_STARWARS) { run_starwars(); return; }
 	update_input_ports();
 	if (g_game == GAME_ASTDELUX)
 		pokey_set_allpot((uint8_t)readinputportbytag("DSW2"));
@@ -1224,6 +1226,11 @@ int init_asteroid(int game)
 	{
 		g_game = GAME_SOLARQ;
 		return init_solarq();
+	}
+	if (game == GAME_STARWARS)
+	{
+		g_game = GAME_STARWARS;
+		return init_starwars();
 	}
 
 	const bool deluxe = (game == GAME_ASTDELUX);
@@ -1373,6 +1380,10 @@ void end_asteroid()
 	else if (g_game == GAME_SOLARQ)
 	{
 		end_solarq();
+	}
+	else if (g_game == GAME_STARWARS)
+	{
+		end_starwars();
 	}
 
 	if (Machine && Machine->input_ports)

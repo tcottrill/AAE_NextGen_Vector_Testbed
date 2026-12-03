@@ -14,6 +14,7 @@
 #include "iniFile.h"
 #include "crt_dialog.h"
 #include "artwork.h"
+#include "vk_renderer.h"
 
 // To remove those stupid rounded corners in Windows 11
 #include <dwmapi.h>
@@ -165,6 +166,69 @@ static void UpdateRendererMenu()
 		MF_BYCOMMAND);
 }
 
+// Settings > HDR Output (Vulkan). Stored in game.ini [main] hdr. Read by
+// emu_init before Vulkan starts; a change switches a running Vulkan window
+// live. HDR10 is used only while Windows HDR is on for the window's display.
+static bool g_hdr = false;
+
+// The menu bar also carries a right-aligned HDR status item (click to toggle):
+// "HDR: ON" only while HDR10 is really being output, "HDR: ON (not active)"
+// when the setting is on but the output is SDR (OpenGL renderer, Windows HDR
+// off), "HDR: OFF" otherwise. A timer re-checks it, since the output can
+// change without a menu click (Windows HDR toggled, window moved).
+static const UINT_PTR kHdrTimer = 2;
+static int g_hdrShown = -1;   // state the status item shows; -1 = not drawn yet
+
+static void UpdateHdrMenu()
+{
+	HMENU menu = GetMenu(g_hWnd);
+	if (!menu) return;
+	CheckMenuItem(menu, IDM_HDR_OUTPUT, MF_BYCOMMAND | (g_hdr ? MF_CHECKED : MF_UNCHECKED));
+
+	const int state = !g_hdr ? 0 : (vkr_hdr_active() ? 1 : 2);
+	if (state == g_hdrShown) return;
+	static const wchar_t* const kText[] = { L"HDR: OFF", L"HDR: ON", L"HDR: ON (not active)" };
+	MENUITEMINFOW mi{ sizeof(mi) };
+	mi.fMask = MIIM_FTYPE | MIIM_STRING;
+	mi.fType = MFT_STRING | MFT_RIGHTJUSTIFY;
+	mi.dwTypeData = const_cast<wchar_t*>(kText[state]);
+	if (g_hdrShown < 0) {
+		mi.fMask |= MIIM_ID;
+		mi.wID = IDM_HDR_STATUS;
+		InsertMenuItemW(menu, GetMenuItemCount(menu), TRUE, &mi);
+	}
+	else SetMenuItemInfoW(menu, IDM_HDR_STATUS, FALSE, &mi);
+	g_hdrShown = state;
+	DrawMenuBar(g_hWnd);
+}
+
+static void ToggleHdr(HWND hWnd)
+{
+	g_hdr = !g_hdr;
+	set_config_int("main", "hdr", g_hdr ? 1 : 0);
+	UpdateHdrMenu();
+	LOG_INFO("HDR output set to %s", g_hdr ? "on" : "off");
+	if (!g_hdr) {
+		if (vkr_active()) { vkr_set_hdr(false); emu_redraw(); }
+		return;
+	}
+	if (!vkr_active()) {
+		MessageBoxA(hWnd,
+			"HDR Output is saved. It works with the Vulkan renderer: choose Settings > Renderer > Vulkan "
+			"and restart the program.",
+			"HDR Output", MB_ICONINFORMATION | MB_OK);
+		return;
+	}
+	vkr_set_hdr(true);
+	emu_redraw();
+	if (!vkr_hdr_active())
+		MessageBoxA(hWnd,
+			"HDR Output is on, but the picture stays SDR: Windows HDR is off for this display, "
+			"or the display does not offer HDR10.\n\n"
+			"Turn on Use HDR in Windows Settings > System > Display. The reason is in emulatorlog.txt.",
+			"HDR Output", MB_ICONINFORMATION | MB_OK);
+}
+
 // Settings > Keep 4:3 Aspect: letterbox the picture, or stretch it over the
 // whole client area. Stored in game.ini [main] keep_aspect.
 static bool g_keepAspect = true;
@@ -196,7 +260,7 @@ static void UpdateGameMenu()
 	HMENU menu = GetMenu(g_hWnd);
 	if (!menu) return;
 	// One item per game; their IDs are not contiguous, so no radio range.
-	const UINT ids[GAME_COUNT] = { IDM_GAME_ASTEROID, IDM_GAME_ASTDELUX, IDM_GAME_SPACDUEL, IDM_GAME_SOLARQ };
+	const UINT ids[GAME_COUNT] = { IDM_GAME_ASTEROID, IDM_GAME_ASTDELUX, IDM_GAME_SPACDUEL, IDM_GAME_SOLARQ, IDM_GAME_STARWARS };
 	for (int g = 0; g < GAME_COUNT; g++)
 		CheckMenuItem(menu, ids[g], MF_BYCOMMAND | (emu_get_game() == g ? MF_CHECKED : MF_UNCHECKED));
 }
@@ -225,6 +289,10 @@ static void LoadRendererSetting()
 	g_renderer = (get_config_int("main", "renderer", RENDERER_OPENGL) == RENDERER_VULKAN)
 		? RENDERER_VULKAN : RENDERER_OPENGL;
 	UpdateRendererMenu();
+
+	g_hdr = get_config_int("main", "hdr", 0) != 0;
+	UpdateHdrMenu();
+	SetTimer(g_hWnd, kHdrTimer, 1000, NULL);
 }
 
 static void SelectRenderer(HWND hWnd, RendererKind r)
@@ -508,6 +576,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			SelectRenderer(hWnd, RENDERER_VULKAN);
 			return 0;
 
+		case IDM_HDR_OUTPUT:
+		case IDM_HDR_STATUS:
+			ToggleHdr(hWnd);
+			return 0;
+
 		case IDM_KEEP_ASPECT:
 			g_keepAspect = !g_keepAspect;
 			set_config_int("main", "keep_aspect", g_keepAspect ? 1 : 0);
@@ -529,6 +602,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		case IDM_GAME_SOLARQ:
 			SelectGame(GAME_SOLARQ);
+			return 0;
+
+		case IDM_GAME_STARWARS:
+			SelectGame(GAME_STARWARS);
 			return 0;
 
 		case IDM_CRT_EFFECTS:
@@ -582,6 +659,11 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		return 0;
 
 	case WM_TIMER:
+		if (wParam == kHdrTimer)
+		{
+			UpdateHdrMenu();
+			return 0;
+		}
 		if (wParam == kResizeTimer && g_inSizeMove)
 		{
 			emu_update();   // keeps the game running and drawing while dragging

@@ -28,6 +28,7 @@ static const struct {
 	{ { "artwork\\solarq_aae.zip", "solarquest_backdrop.png" },
 	  { "artwork\\solarq_aae.zip", "solarquest_overlay.png" },
 	  { "artwork\\solarq_aae.zip", "cineshot.png" } },                // solarq
+	{ kNone, kNone, kNone },                                          // starwars: no artwork
 };
 
 static std::unique_ptr<TEX> s_backdrop, s_overlay, s_shot;

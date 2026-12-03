@@ -189,9 +189,10 @@ static GameRect g_gameRect[GAME_COUNT] = {
 	{ 0.0f, 1024.0f, -200.0f, 1050.0f },   // astdelux
 	{ 0.0f, 1024.0f,    0.0f, 1024.0f },   // spacduel: AVG, drawn over the whole texture (MAME vector mapping)
 	{ 0.0f, 1024.0f,    0.0f, 1024.0f },   // solarq: 1024x768 visible area, stretched over the texture by solarq.cpp
+	{ 0.0f, 1024.0f,    0.0f, 1024.0f },   // starwars: AVG, 250 x 280 visible area drawn over the whole texture (4:3 after the frame squash, as MAME)
 };
-static const char* g_gameKey[GAME_COUNT] = { "asteroid", "astdelux", "spacduel", "solarq" };
-static const char* g_gameName[GAME_COUNT] = { "Asteroids", "Asteroids Deluxe", "Space Duel", "Solar Quest" };
+static const char* g_gameKey[GAME_COUNT] = { "asteroid", "astdelux", "spacduel", "solarq", "starwars" };
+static const char* g_gameName[GAME_COUNT] = { "Asteroids", "Asteroids Deluxe", "Space Duel", "Solar Quest", "Star Wars" };
 
 static int current_game_index()
 {
@@ -370,6 +371,7 @@ void emu_init()
 	setup_config();
 	if (get_config_int("main", "renderer", 0) == 1)
 	{
+		vkr_set_hdr(get_config_int("main", "hdr", 0) != 0);   // Settings > HDR Output
 		g_vulkan = vkr_init();
 		if (!g_vulkan)
 		{

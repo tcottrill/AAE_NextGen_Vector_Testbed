@@ -10,11 +10,12 @@
 #include "mame_driver.h"
 #include "cpu_control.h"
 #include "sys_log.h"
+#include "timer.h"
 #include <vector>
 
 namespace {
 
-const int kMaxChips = 2;
+const int kMaxChips = 4;
 
 struct Chip {
 	ad_pokey chip;
@@ -31,12 +32,14 @@ int                  g_mixer_ch = -1;
 int                  g_buffer_len = 0;
 uint32_t             g_clock = 0;
 uint64_t             g_cpu_hz = 1;
+int                  g_cpu = 0;          // CPU whose cycle count clocks the chips
+bool                 g_per_chip = false; // one mixer channel per chip (mixer_ch + i), summed by the mixer
 std::vector<int16_t> g_mix;
 
-// Advance a chip to CPU 0's present cycle count.
+// Advance a chip to its CPU's present cycle count.
 void catch_up(Chip& c)
 {
-	const uint64_t now = (uint64_t)cpu_get_eterna_ticks(CPU0);
+	const uint64_t now = (uint64_t)cpu_get_eterna_ticks(g_cpu);
 	if (now <= c.last_cycles) { c.last_cycles = now; return; }
 	const uint64_t elapsed = now - c.last_cycles;
 	c.last_cycles = now;
@@ -51,24 +54,27 @@ Chip* chip_at(int n)
 
 } // namespace
 
-bool pokey_start(int clock_hz, int mixer_ch, int volume, int chips)
+bool pokey_start(int clock_hz, int mixer_ch, int volume, int chips, int cpu, bool per_chip_channels)
 {
 	pokey_stop();
 
 	const int fps = (Machine->gamedrv->fps > 0) ? Machine->gamedrv->fps : 60;
 	const int rate = (config.audio_samplerate >= 8000) ? config.audio_samplerate : 44100;
 	g_buffer_len = rate / fps;
-	if (clock_hz <= 0 || mixer_ch < 0 || g_buffer_len <= 0 || chips < 1 || chips > kMaxChips) {
+	if (clock_hz <= 0 || mixer_ch < 0 || g_buffer_len <= 0 || chips < 1 || chips > kMaxChips ||
+		cpu < 0 || cpu >= MAX_CPU || (per_chip_channels && mixer_ch + chips > 20)) {
 		LOG_ERROR("pokey_start: bad arguments");
 		return false;
 	}
 
 	g_clock = (uint32_t)clock_hz;
-	const int f = Machine->gamedrv->cpu[0].cpu_freq;
+	g_cpu = cpu;
+	g_per_chip = per_chip_channels;
+	const int f = Machine->gamedrv->cpu[cpu].cpu_freq;
 	g_cpu_hz = (uint64_t)(f > 0 ? f : 1);
 	g_num_chips = chips;
 	g_mix.assign((size_t)g_buffer_len, 0);
-	const uint64_t now = (uint64_t)cpu_get_eterna_ticks(CPU0);
+	const uint64_t now = (uint64_t)cpu_get_eterna_ticks(g_cpu);
 
 	for (int i = 0; i < g_num_chips; ++i) {
 		Chip& c = g_chips[i];
@@ -84,8 +90,10 @@ bool pokey_start(int clock_hz, int mixer_ch, int volume, int chips)
 	}
 
 	g_mixer_ch = mixer_ch;
-	stream_start(g_mixer_ch, 0, 16, fps, false);
-	sample_set_volume(g_mixer_ch, volume);
+	for (int i = 0; i < (g_per_chip ? g_num_chips : 1); ++i) {
+		stream_start(g_mixer_ch + i, 0, 16, fps, false);
+		sample_set_volume(g_mixer_ch + i, volume);
+	}
 
 	g_running = true;
 	LOG_INFO("POKEY started: %d chip(s), %d Hz, %d samples per frame, mixer channel %d",
@@ -100,7 +108,8 @@ void pokey_stop()
 		if (ad_pokey_audio_overruns(&g_chips[i].chip))
 			LOG_ERROR("POKEY %d audio: %llu dropped samples", i,
 				(unsigned long long)ad_pokey_audio_overruns(&g_chips[i].chip));
-	if (g_mixer_ch >= 0) stream_stop(g_mixer_ch, 0);
+	if (g_mixer_ch >= 0)
+		for (int i = 0; i < (g_per_chip ? g_num_chips : 1); ++i) stream_stop(g_mixer_ch + i, 0);
 	g_mixer_ch = -1;
 	g_num_chips = 0;
 	g_running = false;
@@ -128,7 +137,10 @@ void pokey_frame_end()
 		if (got > 0) c.last_sample = c.buffer[(size_t)got - 1];
 		// Short block (first frame, or after a reset): hold the last level.
 		for (int s = (got > 0 ? got : 0); s < g_buffer_len; ++s) c.buffer[(size_t)s] = c.last_sample;
-		if (g_num_chips == 1) {
+		if (g_per_chip) {
+			if (g_mixer_ch >= 0) stream_update(g_mixer_ch + i, c.buffer.data());
+		}
+		else if (g_num_chips == 1) {
 			g_mix = c.buffer;
 		}
 		else {
@@ -137,7 +149,7 @@ void pokey_frame_end()
 				g_mix[(size_t)s] = (int16_t)(g_mix[(size_t)s] + c.buffer[(size_t)s] / g_num_chips);
 		}
 	}
-	if (g_mixer_ch >= 0) stream_update(g_mixer_ch, g_mix.data());
+	if (!g_per_chip && g_mixer_ch >= 0) stream_update(g_mixer_ch, g_mix.data());
 }
 
 static unsigned char pokey_read(int n, unsigned int address)
@@ -146,6 +158,14 @@ static unsigned char pokey_read(int n, unsigned int address)
 	if (!c) return 0xFF;
 	catch_up(*c);
 	return ad_pokey_read(&c->chip, (uint8_t)(address & 0x0F));
+}
+
+void pokey_write_chip(int n, int reg, uint8_t data)
+{
+	if (Chip* c = chip_at(n)) {
+		catch_up(*c);
+		ad_pokey_write(&c->chip, (uint8_t)(reg & 0x0F), data);
+	}
 }
 
 static void pokey_write(int n, unsigned int address, unsigned char data)

@@ -29,9 +29,13 @@ const int GAME_W = 1024;     // GAME_FBO_W
 const int GAME_H = 768;      // GAME_FBO_H
 const VkFormat kFrameFormat = VK_FORMAT_R8G8B8A8_UNORM;     // GL_RGBA8 FBOs
 const VkFormat kStateFormat = VK_FORMAT_R16G16B16A16_SFLOAT; // GL_RGBA16F phosphor / bloom
+// With HDR output active the vector target and game frame are float too, so
+// overdriven dots and additive overlaps keep their values above 1.0.
+const VkFormat kFrameFormatHdr = VK_FORMAT_R16G16B16A16_SFLOAT;
 
 VkContext g_vk;
 bool s_init = false;
+bool s_hdrWanted = false;      // Settings > HDR Output (applied as request "auto")
 bool s_swapchainBad = false;   // a recreate failed; retried every frame
 uint32_t s_imageIndex = 0;
 PFN_vkResetDescriptorPool s_resetDescriptorPool = nullptr;
@@ -40,6 +44,7 @@ PFN_vkResetDescriptorPool s_resetDescriptorPool = nullptr;
 RenderTargetVK s_vecRT;          // g_vecFbo: beams, 1024 x 1024, linear
 RenderTargetVK s_gameRT;         // g_gameFbo: 1024 x 768, trilinear, full mip chain
 bool s_gameValid = false;        // the game frame has been drawn at least once
+VkFormat s_picFormat = VK_FORMAT_UNDEFINED;   // format s_vecRT / s_gameRT and their pipelines use
 
 RenderTargetVK s_phosF[2], s_phosS[2];   // crt_post s_phosTex / s_phosSlow ping-pong
 int  s_phosCur = 0;
@@ -75,9 +80,9 @@ enum Blend {
 enum VertexKind { VERT_NONE, VERT_LINE, VERT_POINT };   // BeamLine / BeamJoin+BeamShot
 
 enum PipeId {
-	// vector target (RGBA8)
+	// vector target (RGBA8; RGBA16F with HDR output)
 	P_LINE_ALPHA, P_LINE_ADD, P_JOIN_ALPHA, P_JOIN_MAX, P_SHOT, P_SHOT_TEX,
-	// game frame (RGBA8)
+	// game frame (RGBA8; RGBA16F with HDR output)
 	P_PLACE, P_OVERLAY,
 	// CRT state (RGBA16F)
 	P_PHOS, P_BLOOM_PRE, P_BLOOM_DOWN, P_BLOOM_UP,
@@ -100,7 +105,7 @@ struct CrtPC { float srcW, srcH, blurH, blurV, hal, halR, contrast, bright, pers
 struct PhosPC { float logDecayF, logDecayS, boost, thresh, curve, outSlow; };
 struct PrePC { float persist, tail; };
 struct DownPC { float hx, hy; };
-struct UpPC { float hx, hy, weight; };
+struct UpPC { float hx, hy, weight, gain, maxv; };
 
 // ---- Helpers ----------------------------------------------------------------------------
 bool read_file(const char* path, std::vector<char>& out)
@@ -593,7 +598,9 @@ void update_bloom(VkCommandBuffer cmd, bool persistOn)
 		viewport_rt(cmd, 0, 0, s_bloomLW[l], s_bloomLH[l], s_bloomLW[l], s_bloomLH[l]);
 		bind_pipe(cmd, P_BLOOM_UP);
 		push(cmd, UpPC{ 0.5f / (float)s_bloomLW[l + 1] * spread, 0.5f / (float)s_bloomLH[l + 1] * spread,
-			l == 0 ? crt_get_knob(CRT_K_BCORE) : crt_get_knob(CRT_K_BTAIL) });
+			l == 0 ? crt_get_knob(CRT_K_BCORE) : crt_get_knob(CRT_K_BTAIL),
+			l == 0 ? crt_get_knob(CRT_K_BGAIN) : 1.0f,
+			l == 0 ? 1.0f : 65504.0f });
 		bind_images(cmd, img(l == 2 ? s_bloomDown[3] : s_bloomUp[l + 1]), img(s_bloomDown[l]));
 		draw_quad(cmd);
 		s_bloomUp[l].End(g_vk, cmd);
@@ -683,6 +690,8 @@ void recreate_swapchain()
 	}
 }
 
+bool ensure_picture();
+
 bool begin_frame()
 {
 	int cw = 0, ch = 0;
@@ -693,6 +702,8 @@ bool begin_frame()
 		if (s_swapchainBad) return false;
 	}
 	if (!ensure_window_pipelines()) return false;
+	if (!ensure_picture()) return false;
+	VK_SetHdrLevels(g_vk, crt_get_knob(CRT_K_HDR_PAPER), crt_get_knob(CRT_K_HDR_PEAK), 1.0f);
 	if (!VK_BeginFrame(g_vk, s_imageIndex)) {
 		recreate_swapchain();
 		return false;
@@ -762,15 +773,8 @@ bool create_layouts()
 
 bool create_pipelines()
 {
+	// The vector target and game frame pipelines are made by ensure_picture.
 	struct { PipeId id; ShaderSet* s; VkFormat f; Blend b; VertexKind v; } list[] = {
-		{ P_LINE_ALPHA,  &s_shLine,    kFrameFormat, BLEND_ALPHA,    VERT_LINE },
-		{ P_LINE_ADD,    &s_shLine,    kFrameFormat, BLEND_SRCA_ONE, VERT_LINE },
-		{ P_JOIN_ALPHA,  &s_shJoin,    kFrameFormat, BLEND_ALPHA,    VERT_POINT },
-		{ P_JOIN_MAX,    &s_shJoin,    kFrameFormat, BLEND_MAX,      VERT_POINT },
-		{ P_SHOT,        &s_shShot,    kFrameFormat, BLEND_SRCA_ONE, VERT_POINT },
-		{ P_SHOT_TEX,    &s_shShotTex, kFrameFormat, BLEND_SRCA_ONE, VERT_POINT },
-		{ P_PLACE,       &s_shQuadTint, kFrameFormat, BLEND_NONE,    VERT_NONE },
-		{ P_OVERLAY,     &s_shQuadTint, kFrameFormat, BLEND_GEL,     VERT_NONE },
 		{ P_PHOS,        &s_shPhos,    kStateFormat, BLEND_NONE,     VERT_NONE },
 		{ P_BLOOM_PRE,   &s_shPre,     kStateFormat, BLEND_NONE,     VERT_NONE },
 		{ P_BLOOM_DOWN,  &s_shDown,    kStateFormat, BLEND_NONE,     VERT_NONE },
@@ -783,19 +787,59 @@ bool create_pipelines()
 	return ensure_window_pipelines();
 }
 
-bool create_targets()
+void destroy_picture()
 {
+	for (int i = P_LINE_ALPHA; i <= P_OVERLAY; ++i)
+		if (s_pipe[i]) { g_vk.vkDestroyPipeline_(g_vk.device, s_pipe[i], nullptr); s_pipe[i] = VK_NULL_HANDLE; }
+	s_vecRT.Shutdown(g_vk);
+	s_gameRT.Shutdown(g_vk);
+	s_gameValid = false;
+	s_picFormat = VK_FORMAT_UNDEFINED;
+}
+
+// The vector target, the game frame and the pipelines that draw into them, in
+// RGBA8 (SDR, as GL) or RGBA16F (HDR output active). Rebuilt when HDR output
+// turns on or off; the next new game frame redraws the picture.
+bool ensure_picture()
+{
+	const VkFormat f = g_vk.hdrActive ? kFrameFormatHdr : kFrameFormat;
+	if (f == s_picFormat) return true;
+	if (s_picFormat != VK_FORMAT_UNDEFINED) g_vk.vkDeviceWaitIdle_(g_vk.device);
+	destroy_picture();
+
+	struct { PipeId id; ShaderSet* s; Blend b; VertexKind v; } list[] = {
+		{ P_LINE_ALPHA,  &s_shLine,     BLEND_ALPHA,    VERT_LINE },
+		{ P_LINE_ADD,    &s_shLine,     BLEND_SRCA_ONE, VERT_LINE },
+		{ P_JOIN_ALPHA,  &s_shJoin,     BLEND_ALPHA,    VERT_POINT },
+		{ P_JOIN_MAX,    &s_shJoin,     BLEND_MAX,      VERT_POINT },
+		{ P_SHOT,        &s_shShot,     BLEND_SRCA_ONE, VERT_POINT },
+		{ P_SHOT_TEX,    &s_shShotTex,  BLEND_SRCA_ONE, VERT_POINT },
+		{ P_PLACE,       &s_shQuadTint, BLEND_NONE,     VERT_NONE },
+		{ P_OVERLAY,     &s_shQuadTint, BLEND_GEL,      VERT_NONE },
+	};
+	for (auto& e : list) {
+		s_pipe[e.id] = make_pipeline(*e.s, f, e.b, e.v);
+		if (!s_pipe[e.id]) { LOG_ERROR("Vulkan renderer: pipeline %d failed", (int)e.id); destroy_picture(); return false; }
+	}
+
 	RenderTargetVKCreateInfo vec;
 	vec.width = VEC_SIZE; vec.height = VEC_SIZE;
 	vec.filter = rtFilterVK::Linear;   // fboFilter::Linear
-	vec.colorFormat = kFrameFormat;
+	vec.colorFormat = f;
 	vec.mipLevels = 1;
 	RenderTargetVKCreateInfo game;
 	game.width = GAME_W; game.height = GAME_H;
 	game.filter = rtFilterVK::Linear;  // fboFilter::Trilinear: linear + full mip chain
-	game.colorFormat = kFrameFormat;
+	game.colorFormat = f;
 	game.mipLevels = -1;
-	return s_vecRT.Init(g_vk, vec) && s_gameRT.Init(g_vk, game) && s_gameRT.GetMipLevels() > 1;
+	if (!s_vecRT.Init(g_vk, vec) || !s_gameRT.Init(g_vk, game) || s_gameRT.GetMipLevels() <= 1) {
+		LOG_ERROR("Vulkan renderer: picture targets (format %d) failed", (int)f);
+		destroy_picture();
+		return false;
+	}
+	s_picFormat = f;
+	LOG_INFO("Vulkan renderer: picture targets %s", g_vk.hdrActive ? "RGBA16F (HDR output)" : "RGBA8");
+	return true;
 }
 
 void destroy_all()
@@ -806,9 +850,7 @@ void destroy_all()
 	for (auto& rt : s_bloomDown) rt.Shutdown(g_vk);
 	for (auto& rt : s_bloomUp) rt.Shutdown(g_vk);
 	s_phosReady = s_phosLive = s_bloomReady = false;
-	s_vecRT.Shutdown(g_vk);
-	s_gameRT.Shutdown(g_vk);
-	s_gameValid = false;
+	destroy_picture();
 	for (int i = 0; i < 3; ++i) { if (s_artHave[i]) VK_DestroyTexture(g_vk, s_art[i]); s_art[i] = VkTexture{}; s_artHave[i] = false; }
 	if (s_dummy.image) VK_DestroyTexture(g_vk, s_dummy);
 	s_dummy = VkTexture{};
@@ -839,7 +881,8 @@ bool vkr_init()
 {
 	if (s_init) return true;
 	LOG_INFO("Vulkan renderer: starting");
-	VK_SetHdrRequest(g_vk, 0);   // SDR, as the OpenGL window
+	// "Auto": HDR10 only while Windows HDR is on for the window's display.
+	VK_SetHdrRequest(g_vk, s_hdrWanted ? 1 : 0);
 	if (!VK_Init(g_vk, vk_window_surface(), false, true)) {
 		LOG_ERROR("Vulkan renderer: VK_Init failed");
 		VK_Shutdown(g_vk);
@@ -851,7 +894,7 @@ bool vkr_init()
 	if (ok) ok = load_shaders();
 	if (ok) ok = create_layouts();
 	if (ok) ok = create_pipelines();
-	if (ok) ok = create_targets();
+	if (ok) ok = ensure_picture();
 	if (ok) {
 		const unsigned char black[4] = { 0, 0, 0, 0 };
 		ok = VK_CreateTextureRGBA8_UNORM_FromPixels(g_vk, black, 1, 1, s_dummy, false, false);
@@ -880,6 +923,16 @@ void vkr_shutdown()
 }
 
 bool vkr_active() { return s_init; }
+
+void vkr_set_hdr(bool on)
+{
+	s_hdrWanted = on;
+	if (!s_init) return;   // vkr_init picks it up
+	VK_SetHdrRequest(g_vk, on ? 1 : 0);
+	recreate_swapchain();  // the next begin_frame rebuilds the window pipelines and picture targets
+}
+
+bool vkr_hdr_active() { return s_init && g_vk.hdrActive; }
 
 void vkr_render_frame(const VkrFrame& f)
 {

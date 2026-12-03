@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 
 #pragma comment(lib, "comctl32.lib")
 // Common Controls 6 for native-looking sliders, buttons and checkboxes.
@@ -107,12 +108,29 @@ static void build_controls(HWND wnd, int dpi)
         margin, y, S(400), S(18), -1);
     y += S(26);
 
+    // Each group of knobs gets a heading; every group after the first also
+    // gets a dividing line above it.
+    static const struct { int first; const wchar_t* title; } kSections[] = {
+        { CRT_K_BLUR_H,  L"Beam and picture" },
+        { CRT_K_PERSIST, L"Phosphor afterglow" },
+        { CRT_K_WBOOST,  L"White level" },
+        { CRT_K_BLOOM,   L"Bloom" },
+        { CRT_K_HDR_PAPER, L"HDR output (Vulkan, Settings > HDR Output)" },
+    };
+    const int rowW = labelW + sliderW + S(8) + valueW;
+    size_t nextSection = 0;
+
     for (int i = 0; i < CRT_KNOB_COUNT; ++i) {
-        if (i == CRT_KNOB_FIRST_PHOSPHOR) {
-            y += S(6);
-            add(wnd, L"STATIC", L"Phosphor afterglow and bloom", SS_LEFT,
-                margin, y, labelW + sliderW + S(8) + valueW, S(18), -1);
+        if (nextSection < std::size(kSections) && i == kSections[nextSection].first) {
+            if (nextSection > 0) {
+                y += S(6);
+                add(wnd, L"STATIC", L"", SS_ETCHEDHORZ, margin, y, rowW, S(2), -1);
+                y += S(8);
+            }
+            add(wnd, L"STATIC", kSections[nextSection].title, SS_LEFT,
+                margin, y, rowW, S(18), -1);
             y += S(22);
+            ++nextSection;
         }
         wchar_t label[64];
         MultiByteToWideChar(CP_UTF8, 0, crt_knob_label(i), -1, label, 64);

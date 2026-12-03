@@ -36,6 +36,13 @@ static int watchdog_counter = 0;
 
 cpu_z80* m_cpu_z80[MAX_CPU];
 cpu_6502* m_cpu_6502[MAX_CPU];
+cpu_m6809* m_cpu_6809[MAX_CPU];
+
+// cpu_yield() support: set (per CPU) when a memory handler asks the running CPU to end its
+// timeslice early; cpu_run_all() checks and clears it after each cpu_exec().
+static bool s_cpu_yield_pending[MAX_CPU];
+// Optional per-CPU callbacks run at the end of cpu_reset() (machine-reset hooks).
+static void (*s_reset_callback[MAX_CPU])();
 
 // 64K CPU address spaces (allocated/freed by this driver).
 unsigned char* GI[MAX_CPU] = { nullptr, nullptr, nullptr, nullptr };
@@ -66,6 +73,20 @@ void init_z80(struct MemoryReadByte* read, struct MemoryWriteByte* write, struct
 	LOG_INFO("Z80 Init Completed for CPU %d", cpunum);
 }
 
+void init6809(struct MemoryReadByte* read, struct MemoryWriteByte* write, int cpunum)
+{
+	active_cpu = cpunum;
+	delete m_cpu_6809[cpunum];
+	m_cpu_6809[cpunum] = new cpu_m6809(GI[cpunum], read, write, cpunum);
+	m_cpu_6809[cpunum]->reset6809();
+	LOG_INFO("6809 Init Completed for CPU %d", cpunum);
+}
+
+void cpu_set_reset_callback(int cpunum, void (*callback)())
+{
+	if (cpunum >= 0 && cpunum < MAX_CPU) s_reset_callback[cpunum] = callback;
+}
+
 static int get_exact_cyclecount(int cpu)
 {
 	int pending = 0;
@@ -74,6 +95,7 @@ static int get_exact_cyclecount(int cpu)
 	{
 	case CPU_M6502: pending = m_cpu_6502[cpu]->get6502ticks(0);         break;
 	case CPU_MZ80:  pending = m_cpu_z80[cpu]->mz80GetElapsedTicks(0);   break;
+	case CPU_6809:  pending = m_cpu_6809[cpu]->get6809ticks(0);         break;
 
 	default:        pending = 0; break;
 	}
@@ -200,6 +222,10 @@ void cpu_do_int_imm(int cpunum, int int_type)
 		else                          m_cpu_6502[cpunum]->irq6502();
 		break;
 
+	case CPU_6809:
+		m_cpu_6809[cpunum]->m6809_Cause_Interrupt((int_type == INT_TYPE_NMI) ? M6809_INT_NMI : M6809_INT_IRQ);
+		break;
+
 	default:
 		// Unknown/unsupported CPU type: do nothing
 		break;
@@ -255,6 +281,11 @@ int cpu_exec(int cpu, int cycles)
 	case CPU_M6502:
 		m_cpu_6502[cpu]->exec6502(cycles);
 		ticks = m_cpu_6502[active_cpu]->get6502ticks(0xff);
+		break;
+
+	case CPU_6809:
+		m_cpu_6809[cpu]->exec6809(cycles);
+		ticks = m_cpu_6809[cpu]->get6809ticks(0xff);
 		break;
 	}
 	// Update the cyclecount and the interrupt timers.
@@ -359,6 +390,7 @@ void cpu_run_all(void)
 				// Safety: avoid zero/negative runs
 				if (running <= 0) break;
 
+				s_cpu_yield_pending[active_cpu] = false;   // only a yield raised during THIS run counts
 				ran = cpu_exec(active_cpu, running);
 
 				// Scheduler-owned accounting
@@ -385,6 +417,16 @@ void cpu_run_all(void)
 						next_interrupt_cycles = target_cycles;
 					}
 				}
+
+				// MAME-style synchronize(): a latch write during this run (cpu_yield()) ended the
+				// timeslice early. Leave the slice so the other CPU runs now; this CPU picks up the
+				// shortfall in the next slice (its target is a running per-frame total). Not on the
+				// frame's last slice: nothing is left to catch up in.
+				if (s_cpu_yield_pending[active_cpu])
+				{
+					s_cpu_yield_pending[active_cpu] = false;
+					if (current_slice != max_divisions - 1) break;
+				}
 			}
 
 			if (totalcpu > 1) { cpu_getcontext(active_cpu); }
@@ -403,13 +445,22 @@ void cpu_reset(int cpunum)
 {
 	LOG_INFO("CPU RESET CALLED ON cpu %d !!----------", cpunum);
 
-	switch (cpu_type)
+	// The core fetches its reset vector through the memory handlers, which index GI[active_cpu]:
+	// run the reset in the context of the CPU being reset (a main CPU can reset the sound CPU
+	// from a write handler), then put the caller's context back.
+	const int prev_active_cpu = active_cpu;
+	active_cpu = cpunum;
+
+	switch (Machine->gamedrv->cpu[cpunum].cpu_type)
 	{
 	case CPU_M6502:
 		m_cpu_6502[cpunum]->reset6502();
 		break;
 	case CPU_MZ80:
 		m_cpu_z80[cpunum]->mz80reset();
+		break;
+	case CPU_6809:
+		m_cpu_6809[cpunum]->reset6809();
 		break;
 	default:
 		// Unknown/unsupported CPU type: do nothing
@@ -422,6 +473,11 @@ void cpu_reset(int cpunum)
 	reset_cpu_status[cpunum] = 0;
 	//Reset any timers on that CPU.
 	timer_cpu_reset(cpunum);
+
+	// Machine-reset hook (after the core reset, as MAME's machine_reset runs after the CPUs).
+	if (s_reset_callback[cpunum]) s_reset_callback[cpunum]();
+
+	active_cpu = prev_active_cpu;
 }
 
 void cpu_reset_all()
@@ -553,5 +609,21 @@ long long cpu_get_eterna_ticks(int cpunum)
 	long long t = eterna_ticks[cpunum];
 	if (Machine->gamedrv->cpu[cpunum].cpu_type == CPU_M6502 && m_cpu_6502[cpunum])
 		t += m_cpu_6502[cpunum]->get6502ticks(0);
+	else if (Machine->gamedrv->cpu[cpunum].cpu_type == CPU_6809 && m_cpu_6809[cpunum])
+		t += m_cpu_6809[cpunum]->get6809ticks(0);
 	return t;
+}
+
+// MAME-style scheduler().synchronize(): called from a memory-write handler, it ends the
+// timeslice of the CPU that is running at the end of the instruction in progress, so the
+// other CPU runs right away (Star Wars main <-> sound latches). Only the 6809 core can stop
+// early; for the other cores this is a no-op.
+void cpu_yield(void)
+{
+	if (active_cpu < 0 || active_cpu >= MAX_CPU) return;
+	if (Machine->gamedrv->cpu[active_cpu].cpu_type == CPU_6809 && m_cpu_6809[active_cpu])
+	{
+		m_cpu_6809[active_cpu]->request_yield();
+		s_cpu_yield_pending[active_cpu] = true;
+	}
 }

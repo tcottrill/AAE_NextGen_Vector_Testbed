@@ -133,6 +133,7 @@
     <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_6502.h" />
     <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_control.h" />
     <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_fw.h" />
+    <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_m6809.h" />
     <ClInclude Include="Asteroids_OpenGL\cpu_code\cpu_z80.h" />
     <ClInclude Include="Asteroids_OpenGL\cpu_code\timer.h" />
     <ClInclude Include="Asteroids_OpenGL\asteroid.h" />
@@ -192,6 +193,10 @@
     <ClInclude Include="crt_dialog.h" />
     <ClInclude Include="Asteroids_OpenGL\spacduel.h" />
     <ClInclude Include="Asteroids_OpenGL\solarq.h" />
+    <ClInclude Include="Asteroids_OpenGL\starwars.h" />
+    <ClInclude Include="Asteroids_OpenGL\starwars_snd.h" />
+    <ClInclude Include="Asteroids_OpenGL\tms5220.h" />
+    <ClInclude Include="Asteroids_OpenGL\riot6532.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\vk\sys_vk.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\vk\hdr_output_vk.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\vk\render_target_vk.h" />
@@ -224,6 +229,7 @@
     <ClCompile Include="Asteroids_OpenGL\config.cpp" />
     <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_6502.cpp" />
     <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_control.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_m6809.cpp" />
     <ClCompile Include="Asteroids_OpenGL\cpu_code\cpu_z80.cpp" />
     <ClCompile Include="Asteroids_OpenGL\cpu_code\timer.cpp" />
     <ClCompile Include="Asteroids_OpenGL\asteroid.cpp" />
@@ -266,6 +272,10 @@
     <ClCompile Include="crt_dialog.cpp" />
     <ClCompile Include="Asteroids_OpenGL\spacduel.cpp" />
     <ClCompile Include="Asteroids_OpenGL\solarq.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\starwars.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\starwars_snd.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\tms5220.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\riot6532.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\vk\sys_vk.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\vk\hdr_output_vk.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\vk\render_target_vk.cpp" />

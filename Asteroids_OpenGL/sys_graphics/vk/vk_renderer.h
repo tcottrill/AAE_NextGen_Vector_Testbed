@@ -7,9 +7,10 @@
 // Every pass is the GL pass with the same shader maths (shaders/vk/*.vert/frag
 // are line-for-line ports), the same render target sizes and formats and the
 // same blend modes:
-//   1. beams into the 1024 x 1024 vector target (RGBA8)
+//   1. beams into the 1024 x 1024 vector target (RGBA8; RGBA16F with HDR
+//      output, so overdriven dots keep values above 1.0)
 //   2. the vector target onto the 1024 x 768 game frame at the game's rect,
-//      the overlay gel multiplied in, then the frame's mip chain
+//      the overlay gel multiplied in, then the frame's mip chain (same format)
 //   3. to the window: backdrop, then the CRT pass (RGBA16F phosphor state and
 //      bloom pyramid) or the plain / additive blit
 // Offscreen passes use the GL viewports unchanged; only the window pass is
@@ -25,6 +26,13 @@
 bool vkr_init();
 void vkr_shutdown();
 bool vkr_active();
+
+// Settings > HDR Output. Call before vkr_init with the saved setting; a later
+// call switches live. HDR10 is used only while Windows HDR is on for the
+// window's display (request "auto"); otherwise the output stays SDR.
+void vkr_set_hdr(bool on);
+// HDR10 output is actually in use (Vulkan running, HDR on, display HDR on).
+bool vkr_hdr_active();
 
 // What one frame needs from the emulator.
 struct VkrFrame
