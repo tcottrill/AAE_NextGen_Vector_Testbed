@@ -24,11 +24,13 @@ static const float g_endcap = 1.0f;
 static std::vector<BeamLine> g_lines;
 static std::vector<BeamJoin> g_joins;
 static std::vector<BeamShot> g_shots;
+static std::vector<BeamShot> g_texShots;   // textured shots (AAE draw_textured_shots)
+static GLuint g_shotTex = 0;
 
 static GLuint vaoLine = 0, vboLine = 0;
 static GLuint vaoJoin = 0, vboJoin = 0;
 static GLuint vaoShot = 0, vboShot = 0;
-static GLuint progLine = 0, progJoin = 0, progShot = 0;
+static GLuint progLine = 0, progJoin = 0, progShot = 0, progShotTex = 0;
 
 // A join belongs at any vertex where two or more visible segment endpoints
 // coincide; a vertex touched once is a line end and gets a round cap.
@@ -188,6 +190,24 @@ void main() {
 }
 )GLSL";
 
+// AAE texColorFrag: texture x vertex colour, radial fade so the square quad
+// edge disappears on the additive halo.
+static const char* fsShotTex = R"GLSL(
+#version 330 core
+in vec2 vUV;
+in vec4 vColor;
+out vec4 frag;
+uniform sampler2D uTex;
+uniform float uFadeInner;
+uniform float uFadeOuter;
+void main() {
+    vec4 c = texture(uTex, vUV) * vColor;
+    float d = length(vUV - vec2(0.5)) * 2.0;
+    float fade = 1.0 - smoothstep(uFadeInner, uFadeOuter, d);
+    frag = vec4(c.rgb * fade, c.a);
+}
+)GLSL";
+
 static GLuint linkProg(const char* vs, const char* fs, const char* label) {
     return LinkShaderProgram(CompileShader(GL_VERTEX_SHADER, vs, label),
                              CompileShader(GL_FRAGMENT_SHADER, fs, label));
@@ -201,6 +221,7 @@ void beam_init()
     progLine = linkProg(vsLine, fsLine, "beam_line");
     progJoin = linkProg(vsJoin, fsJoin, "beam_join");
     progShot = linkProg(vsShot, fsShot, "beam_shot");
+    progShotTex = linkProg(vsShot, fsShotTex, "beam_shot_tex");
 
     glGenVertexArrays(1, &vaoLine);
     glGenBuffers(1, &vboLine);
@@ -241,8 +262,10 @@ void beam_shutdown()
     glDeleteProgram(progLine);
     glDeleteProgram(progJoin);
     glDeleteProgram(progShot);
+    if (progShotTex) glDeleteProgram(progShotTex);
     vaoLine = vaoJoin = vaoShot = vboLine = vboJoin = vboShot = 0;
-    progLine = progJoin = progShot = 0;
+    progLine = progJoin = progShot = progShotTex = 0;
+    g_shotTex = 0;
 }
 
 // ----------------------------- producer -------------------------------------
@@ -261,8 +284,23 @@ void beam_add_line(float sx, float sy, float ex, float ey, int intensity, rgb_t 
         beam_record_vert(k1, p1, c, half);
 }
 
+void beam_set_shot_texture(unsigned int tex)
+{
+    g_shotTex = tex;
+}
+
 void beam_add_shot(float ex, float ey, int intensity, rgb_t col)
 {
+    if (g_shotTex && progShotTex) {
+        // AAE cache_tex_color: masked colour plus gain, intensity as alpha.
+        rgb_t c = modulate_color(col, intensity, beam_cfg.gain);
+        if ((c & 0x00FFFFFFu) == 0) return;
+        const int a = clip(intensity, 0, 255);
+        c = (c & 0x00FFFFFFu) | ((rgb_t)a << 24);
+        g_texShots.push_back({ vec2(ex, ey), beam_cfg.fire_point_size, c });
+        return;
+    }
+
     // Unit hue in rgb, linear intensity in alpha (see AAE beam_add_shot).
     int r = col & 0xFF, g = (col >> 8) & 0xFF, b = (col >> 16) & 0xFF;
     int mx = (r > g) ? (r > b ? r : b) : (g > b ? g : b);
@@ -278,6 +316,7 @@ void beam_clear()
     g_lines.clear();
     g_joins.clear();
     g_shots.clear();
+    g_texShots.clear();
     g_verts.clear();
 }
 
@@ -295,7 +334,7 @@ void beam_draw_all(const mat4& proj, bool additive)
             g_joins.push_back({ v.pos, r, v.color });
     }
 
-    if (g_lines.empty() && g_joins.empty() && g_shots.empty()) return;
+    if (g_lines.empty() && g_joins.empty() && g_shots.empty() && g_texShots.empty()) return;
 
     glEnable(GL_BLEND);
     if (!additive) {
@@ -347,6 +386,22 @@ void beam_draw_all(const mat4& proj, bool additive)
         glBufferData(GL_ARRAY_BUFFER, g_shots.size() * sizeof(BeamShot), g_shots.data(), GL_STREAM_DRAW);
         glBindVertexArray(vaoShot);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)g_shots.size());
+    }
+
+    if (!g_texShots.empty() && g_shotTex) {
+        glUseProgram(progShotTex);
+        glUniformMatrix4fv(glGetUniformLocation(progShotTex, "uProj"), 1, GL_FALSE, P);
+        glUniform1i(glGetUniformLocation(progShotTex, "uTex"), 0);
+        glUniform1f(glGetUniformLocation(progShotTex, "uFadeInner"), 0.20f);
+        glUniform1f(glGetUniformLocation(progShotTex, "uFadeOuter"), 1.00f);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, g_shotTex);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE);   // additive
+        glBindBuffer(GL_ARRAY_BUFFER, vboShot);
+        glBufferData(GL_ARRAY_BUFFER, g_texShots.size() * sizeof(BeamShot), g_texShots.data(), GL_STREAM_DRAW);
+        glBindVertexArray(vaoShot);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, (GLsizei)g_texShots.size());
+        glBindTexture(GL_TEXTURE_2D, 0);
     }
 
     glBindVertexArray(0);

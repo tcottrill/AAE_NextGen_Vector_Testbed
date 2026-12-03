@@ -39,10 +39,11 @@ uniform float uHalation;   // glow strength 0..1
 uniform float uHalRadius;  // glow radius, source px
 uniform float uContrast;   // video gain (>=1); overdrive fattens strokes via saturation
 uniform float uBright;     // black-level lift 0..0.25
-uniform sampler2D uPhos;   // phosphor state (R = fast, G = slow tail), unit 1
+uniform sampler2D uPhos;     // phosphor fast component (RGB), unit 1
+uniform sampler2D uPhosSlow; // phosphor slow tail (RGB), unit 3
 uniform float uPersist;    // 0 = persistence off; uPhos is then never sampled
 uniform float uTail;       // share of the afterglow from the slow component
-uniform sampler2D uBloom;  // blurred emitted picture (R), unit 2
+uniform sampler2D uBloom;  // blurred emitted picture (RGB), unit 2
 uniform float uBloomAmt;   // 0 = bloom off; uBloom is then never sampled
 
 void main(){
@@ -54,7 +55,8 @@ void main(){
     float dx = max(sh, 0.35);
     float dy = max(sv, 0.35);
     vec3  acc  = vec3(0.0);
-    vec2  accP = vec2(0.0);
+    vec3  accF = vec3(0.0);
+    vec3  accS = vec3(0.0);
     float wsum = 0.0;
     for (int i = -3; i <= 3; ++i) {
         float ox = float(i) * dx;
@@ -64,14 +66,18 @@ void main(){
             float w  = wx * exp(-0.5 * oy * oy / (sv*sv));
             vec2 tc  = vUV + vec2(ox, oy) * px;
             acc  += w * texture(uTex, tc).rgb;
-            if (uPersist > 0.0) accP += w * texture(uPhos, tc).rg;
+            if (uPersist > 0.0) {
+                accF += w * texture(uPhos, tc).rgb;
+                accS += w * texture(uPhosSlow, tc).rgb;
+            }
             wsum += w;
         }
     }
     vec3 col = acc / wsum;
     if (uPersist > 0.0) {
-        float g = mix(accP.r, accP.g, uTail) / wsum;
-        col = max(col, mix(col, vec3(g), uPersist));
+        // The afterglow keeps the colour that lit it (overlay gel, colour games).
+        vec3 g = mix(accF, accS, uTail) / wsum;
+        col = max(col, mix(col, g, uPersist));
     }
 
     // 1b) Beam overdrive, clamped like a saturating phosphor.
@@ -91,7 +97,7 @@ void main(){
 
     // 2b) Bloom: wide haze from the dual-filter pyramid (live + afterglow).
     if (uBloomAmt > 0.0)
-        col = min(col + vec3(texture(uBloom, vUV).r * uBloomAmt), vec3(1.0));
+        col = min(col + texture(uBloom, vUV).rgb * uBloomAmt, vec3(1.0));
 
     // 3) Black-level lift.
     col += uBright;
@@ -100,18 +106,43 @@ void main(){
 )";
 
 // Phosphor update: F,S_new = max(lit, F,S_old * decay), one texel per source px.
+// B carries the texel's white weight from when it was last lit: the white part
+// of the colour (min of R,G,B, so pure white at full intensity is 1 and a
+// saturated colour is 0) above a threshold. The weight stretches both decay
+// times by 2^(boost * weight), so the brightest white objects fade slower than
+// the rest of the screen; each step of boost doubles their decay times.
 static const char* PHOS_FS_SRC = R"(
 #version 330 core
-out vec4 fragColor;
-uniform sampler2D uSrc;    // unit 0
-uniform sampler2D uPrev;   // unit 1
-uniform vec2  uDecay;      // exp(-dt / tau): x = fast, y = slow tail
+layout(location = 0) out vec4 outFast;   // fast component RGB, A = white weight
+layout(location = 1) out vec4 outSlow;   // slow tail RGB
+uniform sampler2D uSrc;      // unit 0
+uniform sampler2D uPrev;     // unit 1, fast
+uniform sampler2D uPrevSlow; // unit 2, slow
+uniform vec2  uLogDecay;   // -dt / tau: x = fast, y = slow tail
+uniform float uBoost;      // doublings of decay time at full white
+uniform float uThresh;     // white level where the boost starts
+uniform float uCurve;      // shape of the ramp from threshold to full white
+float max3(vec3 v) { return max(v.r, max(v.g, v.b)); }
 void main(){
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec3 s = texelFetch(uSrc, p, 0).rgb;
-    float lit = max(s.r, max(s.g, s.b));
-    vec2 prev = texelFetch(uPrev, p, 0).rg;
-    fragColor = vec4(max(vec2(lit), prev * uDecay), 0.0, 1.0);
+    float lit = max3(s);
+    vec4 pf = texelFetch(uPrev, p, 0);
+    vec3 ps = texelFetch(uPrevSlow, p, 0).rgb;
+
+    float stretch = exp2(uBoost * pf.a);
+    vec3 df = pf.rgb * exp(uLogDecay.x / stretch);
+    vec3 ds = ps     * exp(uLogDecay.y / stretch);
+    float dfm = max3(df);
+
+    // uCurve > 1 bends the ramp so the boost piles up at the very top.
+    float wNew = pow(smoothstep(uThresh, 1.0, min(s.r, min(s.g, s.b))), uCurve);
+    // The texel takes the new weight when this frame's beam is at least as
+    // bright as what is left of the old glow; otherwise the old glow keeps its own.
+    float w = (lit > 0.0 && lit >= dfm) ? wNew : pf.a;
+    if (max(dfm, max3(ds)) < 1e-3 && lit <= 0.0) w = 0.0;
+    outFast = vec4(max(s, df), w);
+    outSlow = vec4(max(s, ds), 1.0);
 }
 )";
 
@@ -121,17 +152,17 @@ static const char* BLOOM_PRE_FS_SRC = R"(
 in vec2 vUV;
 out vec4 fragColor;
 uniform sampler2D uSrc;    // unit 0
-uniform sampler2D uPhos;   // unit 1, only read when uPersist > 0
+uniform sampler2D uPhos;     // unit 1, fast; only read when uPersist > 0
+uniform sampler2D uPhosSlow; // unit 2, slow
 uniform float uPersist;
 uniform float uTail;
 void main(){
-    vec3 s = textureLod(uSrc, vUV, 0.0).rgb;
-    float e = max(s.r, max(s.g, s.b));
+    vec3 e = textureLod(uSrc, vUV, 0.0).rgb;
     if (uPersist > 0.0) {
-        vec2 p = textureLod(uPhos, vUV, 0.0).rg;
-        e = max(e, mix(e, mix(p.r, p.g, uTail), uPersist));
+        vec3 g = mix(textureLod(uPhos, vUV, 0.0).rgb, textureLod(uPhosSlow, vUV, 0.0).rgb, uTail);
+        e = max(e, mix(e, g, uPersist));
     }
-    fragColor = vec4(e, 0.0, 0.0, 1.0);
+    fragColor = vec4(e, 1.0);
 }
 )";
 
@@ -142,12 +173,12 @@ out vec4 fragColor;
 uniform sampler2D uSrc;
 uniform vec2 uHalfPixel;   // 0.5/dstSize * spread
 void main(){
-    float sum = texture(uSrc, vUV).r * 4.0;
-    sum += texture(uSrc, vUV + uHalfPixel).r;
-    sum += texture(uSrc, vUV - uHalfPixel).r;
-    sum += texture(uSrc, vUV + vec2(uHalfPixel.x, -uHalfPixel.y)).r;
-    sum += texture(uSrc, vUV - vec2(uHalfPixel.x, -uHalfPixel.y)).r;
-    fragColor = vec4(sum * (1.0 / 8.0), 0.0, 0.0, 1.0);
+    vec3 sum = texture(uSrc, vUV).rgb * 4.0;
+    sum += texture(uSrc, vUV + uHalfPixel).rgb;
+    sum += texture(uSrc, vUV - uHalfPixel).rgb;
+    sum += texture(uSrc, vUV + vec2(uHalfPixel.x, -uHalfPixel.y)).rgb;
+    sum += texture(uSrc, vUV - vec2(uHalfPixel.x, -uHalfPixel.y)).rgb;
+    fragColor = vec4(sum * (1.0 / 8.0), 1.0);
 }
 )";
 
@@ -160,16 +191,16 @@ uniform sampler2D uAdd;    // same-size down level re-injected, unit 1
 uniform vec2  uHalfPixel;  // 0.5/srcSize * spread
 uniform float uAddWeight;
 void main(){
-    float sum = texture(uSrc, vUV + vec2(-uHalfPixel.x * 2.0, 0.0)).r;
-    sum += texture(uSrc, vUV + vec2(-uHalfPixel.x,  uHalfPixel.y)).r * 2.0;
-    sum += texture(uSrc, vUV + vec2(0.0,  uHalfPixel.y * 2.0)).r;
-    sum += texture(uSrc, vUV + vec2( uHalfPixel.x,  uHalfPixel.y)).r * 2.0;
-    sum += texture(uSrc, vUV + vec2( uHalfPixel.x * 2.0, 0.0)).r;
-    sum += texture(uSrc, vUV + vec2( uHalfPixel.x, -uHalfPixel.y)).r * 2.0;
-    sum += texture(uSrc, vUV + vec2(0.0, -uHalfPixel.y * 2.0)).r;
-    sum += texture(uSrc, vUV + vec2(-uHalfPixel.x, -uHalfPixel.y)).r * 2.0;
-    float v = sum * (1.0 / 12.0) + texture(uAdd, vUV).r * uAddWeight;
-    fragColor = vec4(v, 0.0, 0.0, 1.0);
+    vec3 sum = texture(uSrc, vUV + vec2(-uHalfPixel.x * 2.0, 0.0)).rgb;
+    sum += texture(uSrc, vUV + vec2(-uHalfPixel.x,  uHalfPixel.y)).rgb * 2.0;
+    sum += texture(uSrc, vUV + vec2(0.0,  uHalfPixel.y * 2.0)).rgb;
+    sum += texture(uSrc, vUV + vec2( uHalfPixel.x,  uHalfPixel.y)).rgb * 2.0;
+    sum += texture(uSrc, vUV + vec2( uHalfPixel.x * 2.0, 0.0)).rgb;
+    sum += texture(uSrc, vUV + vec2( uHalfPixel.x, -uHalfPixel.y)).rgb * 2.0;
+    sum += texture(uSrc, vUV + vec2(0.0, -uHalfPixel.y * 2.0)).rgb;
+    sum += texture(uSrc, vUV + vec2(-uHalfPixel.x, -uHalfPixel.y)).rgb * 2.0;
+    vec3 v = sum * (1.0 / 12.0) + texture(uAdd, vUV).rgb * uAddWeight;
+    fragColor = vec4(v, 1.0);
 }
 )";
 
@@ -192,6 +223,12 @@ static const struct { const char* key; const char* label; float step, lo, hi, de
     { "persist_ms",      "Decay time (ms)",  5.0f,  5.0f,   5000.0f,  60.0f },
     { "persist_tail",    "Tail amount",      0.02f, 0.0f,   1.0f,     0.20f },
     { "persist_tail_ms", "Tail decay (ms)",  10.0f, 20.0f,  20000.0f, 400.0f },
+    // Extra decay time for the whitest, brightest objects: boost is in doublings
+    // (1 = 2x, 2 = 4x, 3 = 8x) at full white, from the threshold up; the curve
+    // pushes it toward the top (1 = even ramp, higher = only the whitest).
+    { "white_boost",     "White level boost", 0.25f, 0.0f,  6.0f,     2.00f },
+    { "white_threshold", "White threshold",   0.01f, 0.0f,  0.99f,    0.60f },
+    { "white_curve",     "White curve",       0.25f, 1.0f,  8.0f,     3.00f },
     { "bloom",           "Bloom",            0.02f, 0.0f,   2.0f,     0.35f },
     { "bloom_spread",    "Bloom spread",     0.05f, 0.5f,   4.0f,     1.00f },
     { "bloom_tail",      "Bloom tail",       0.05f, 0.0f,   1.5f,     0.60f },
@@ -205,7 +242,7 @@ static std::string s_gameName = "Asteroids";
 
 
 enum { K_BLUR_H, K_BLUR_V, K_HAL, K_HAL_R, K_CONTRAST, K_BRIGHT,
-       K_PERSIST, K_PERSIST_MS, K_TAIL, K_TAIL_MS, K_BLOOM, K_BSPREAD, K_BTAIL, K_BCORE };
+       K_PERSIST, K_PERSIST_MS, K_TAIL, K_TAIL_MS, K_WBOOST, K_WTHRESH, K_WCURVE, K_BLOOM, K_BSPREAD, K_BTAIL, K_BCORE };
 
 static float clamp_knob(int i, float v)
 {
@@ -220,9 +257,10 @@ static GLuint s_vao = 0, s_vbo = 0;
 static GLuint s_crtProg = 0, s_phosProg = 0, s_preProg = 0, s_downProg = 0, s_upProg = 0;
 static GLint uCrtSrcSize, uCrtBlurH, uCrtBlurV, uCrtHal, uCrtHalR, uCrtContrast,
              uCrtBright, uCrtPersist, uCrtTail, uCrtBloomAmt;
-static GLint uPhosDecay, uPrePersist, uPreTail, uDownHalf, uUpHalf, uUpWeight;
+static GLint uPhosDecay, uPhosBoost, uPhosThresh, uPhosCurve, uPrePersist, uPreTail, uDownHalf, uUpHalf, uUpWeight;
 
-static GLuint s_phosTex[2] = { 0, 0 };
+static GLuint s_phosTex[2] = { 0, 0 };    // fast RGB + white weight, ping-pong
+static GLuint s_phosSlow[2] = { 0, 0 };   // slow tail RGB, ping-pong with s_phosTex
 static GLuint s_phosFbo = 0;
 static int    s_phosCur = 0, s_phosW = 0, s_phosH = 0;
 static bool   s_phosFailed = false;
@@ -277,7 +315,9 @@ static GLuint build(const char* fsSrc)
 static void destroy_phosphor()
 {
     if (s_phosTex[0] || s_phosTex[1]) glDeleteTextures(2, s_phosTex);
+    if (s_phosSlow[0] || s_phosSlow[1]) glDeleteTextures(2, s_phosSlow);
     s_phosTex[0] = s_phosTex[1] = 0;
+    s_phosSlow[0] = s_phosSlow[1] = 0;
     if (s_phosFbo) glDeleteFramebuffers(1, &s_phosFbo);
     s_phosFbo = 0;
     s_phosW = s_phosH = 0;
@@ -302,26 +342,36 @@ static bool ensure_phosphor(int w, int h)
 
     destroy_phosphor();
     glGenTextures(2, s_phosTex);
+    glGenTextures(2, s_phosSlow);
     glGenFramebuffers(1, &s_phosFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, s_phosFbo);
     glClearColor(0.f, 0.f, 0.f, 0.f);
-    bool ok = s_phosTex[0] && s_phosTex[1] && s_phosFbo;
-    for (int i = 0; ok && i < 2; ++i) {
-        glBindTexture(GL_TEXTURE_2D, s_phosTex[i]);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, w, h, 0, GL_RG, GL_HALF_FLOAT, nullptr);
+    bool ok = s_phosTex[0] && s_phosTex[1] && s_phosSlow[0] && s_phosSlow[1] && s_phosFbo;
+    for (int i = 0; ok && i < 4; ++i) {
+        const GLuint t = i < 2 ? s_phosTex[i] : s_phosSlow[i - 2];
+        glBindTexture(GL_TEXTURE_2D, t);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, w, h, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_phosTex[i], 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, t, 0);
         if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ok = false;
         else { glViewport(0, 0, w, h); glClear(GL_COLOR_BUFFER_BIT); }
+    }
+    // Both state textures are written in one pass (fast to 0, slow to 1).
+    if (ok) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_phosTex[1], 0);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, s_phosSlow[1], 0);
+        const GLenum bufs[2] = { GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1 };
+        glDrawBuffers(2, bufs);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) ok = false;
     }
     glBindTexture(GL_TEXTURE_2D, 0);
     glClearColor(0.f, 0.f, 0.f, 1.f);
 
     if (!ok) {
-        LOG_ERROR("CRT: phosphor state (RG16F %dx%d) unavailable; persistence disabled", w, h);
+        LOG_ERROR("CRT: phosphor state (RGBA16F %dx%d) unavailable; persistence disabled", w, h);
         destroy_phosphor();
         s_phosFailed = true;
         return false;
@@ -337,15 +387,24 @@ static void update_phosphor(GLuint srcTex, double dt)
     const double tauS = (std::max)(s_knob[K_TAIL_MS] * 0.001, 1e-3);
     glBindFramebuffer(GL_FRAMEBUFFER, s_phosFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_phosTex[dst], 0);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT1, GL_TEXTURE_2D, s_phosSlow[dst], 0);
     glViewport(0, 0, s_phosW, s_phosH);
 
     glUseProgram(s_phosProg);
-    glUniform2f(uPhosDecay, (float)std::exp(-dt / tauF), (float)std::exp(-dt / tauS));
+    glUniform2f(uPhosDecay, (float)(-dt / tauF), (float)(-dt / tauS));
+    glUniform1f(uPhosBoost, s_knob[K_WBOOST]);
+    glUniform1f(uPhosThresh, s_knob[K_WTHRESH]);
+    glUniform1f(uPhosCurve, s_knob[K_WCURVE]);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, s_phosSlow[s_phosCur]);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, s_phosTex[s_phosCur]);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, srcTex);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
     s_phosCur = dst;
 }
 
@@ -372,7 +431,7 @@ static bool ensure_bloom(int w, int h)
         const int lv = i < 4 ? i : i - 4;
         if (!t) { ok = false; break; }
         glBindTexture(GL_TEXTURE_2D, t);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_R16F, s_bloomLW[lv], s_bloomLH[lv], 0, GL_RED, GL_HALF_FLOAT, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, s_bloomLW[lv], s_bloomLH[lv], 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -383,7 +442,7 @@ static bool ensure_bloom(int w, int h)
     glBindTexture(GL_TEXTURE_2D, 0);
 
     if (!ok) {
-        LOG_ERROR("CRT: bloom pyramid (R16F, %dx%d source) unavailable; bloom disabled", w, h);
+        LOG_ERROR("CRT: bloom pyramid (RGBA16F, %dx%d source) unavailable; bloom disabled", w, h);
         destroy_bloom();
         s_bloomFailed = true;
         return false;
@@ -406,11 +465,16 @@ static void update_bloom(GLuint srcTex, bool persistOn)
     glUseProgram(s_preProg);
     glUniform1f(uPrePersist, persistOn ? s_knob[K_PERSIST] : 0.0f);
     glUniform1f(uPreTail, s_knob[K_TAIL]);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, persistOn ? s_phosSlow[s_phosCur] : 0);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, persistOn ? s_phosTex[s_phosCur] : 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, srcTex);
     glDrawArrays(GL_TRIANGLES, 0, 6);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
 
     // b) Down chain 0 -> 1 -> 2 -> 3.
     glUseProgram(s_downProg);
@@ -467,6 +531,7 @@ bool crt_init()
     glUniform1i(glGetUniformLocation(s_crtProg, "uTex"), 0);
     glUniform1i(glGetUniformLocation(s_crtProg, "uPhos"), 1);
     glUniform1i(glGetUniformLocation(s_crtProg, "uBloom"), 2);
+    glUniform1i(glGetUniformLocation(s_crtProg, "uPhosSlow"), 3);
     uCrtSrcSize  = glGetUniformLocation(s_crtProg, "uSrcSize");
     uCrtBlurH    = glGetUniformLocation(s_crtProg, "uBlurH");
     uCrtBlurV    = glGetUniformLocation(s_crtProg, "uBlurV");
@@ -484,7 +549,11 @@ bool crt_init()
         glUseProgram(s_phosProg);
         glUniform1i(glGetUniformLocation(s_phosProg, "uSrc"), 0);
         glUniform1i(glGetUniformLocation(s_phosProg, "uPrev"), 1);
-        uPhosDecay = glGetUniformLocation(s_phosProg, "uDecay");
+        glUniform1i(glGetUniformLocation(s_phosProg, "uPrevSlow"), 2);
+        uPhosDecay  = glGetUniformLocation(s_phosProg, "uLogDecay");
+        uPhosBoost  = glGetUniformLocation(s_phosProg, "uBoost");
+        uPhosThresh = glGetUniformLocation(s_phosProg, "uThresh");
+        uPhosCurve  = glGetUniformLocation(s_phosProg, "uCurve");
     }
     else s_phosFailed = true;
 
@@ -496,6 +565,7 @@ bool crt_init()
         glUseProgram(s_preProg);
         glUniform1i(glGetUniformLocation(s_preProg, "uSrc"), 0);
         glUniform1i(glGetUniformLocation(s_preProg, "uPhos"), 1);
+        glUniform1i(glGetUniformLocation(s_preProg, "uPhosSlow"), 2);
         uPrePersist = glGetUniformLocation(s_preProg, "uPersist");
         uPreTail    = glGetUniformLocation(s_preProg, "uTail");
         glUseProgram(s_downProg);
@@ -529,7 +599,7 @@ void crt_shutdown()
 }
 
 bool crt_present(GLuint srcTex, int srcW, int srcH, double elapsedSeconds,
-                 int x, int y, int w, int h)
+                 int x, int y, int w, int h, bool additive)
 {
     if (!s_enabled || !s_crtProg || !srcTex || srcW <= 0 || srcH <= 0) {
         // Off: drop the afterglow so it does not flash back when turned on.
@@ -577,13 +647,19 @@ bool crt_present(GLuint srcTex, int srcW, int srcH, double elapsedSeconds,
     glUniform1f(uCrtBloomAmt, bloomOn ? s_knob[K_BLOOM] : 0.0f);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, bloomOn ? s_bloomUp[0] : 0);
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, persistOn ? s_phosSlow[s_phosCur] : 0);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, persistOn ? s_phosTex[s_phosCur] : 0);
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, srcTex);
+    if (additive) { glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE); }
     glDrawArrays(GL_TRIANGLES, 0, 6);
+    if (additive) { glDisable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA); }
 
-    // Leave units 1 and 2 clean for the rest of the frame.
+    // Leave units 1 to 3 clean for the rest of the frame.
+    glActiveTexture(GL_TEXTURE3);
+    glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE1);

@@ -51,6 +51,11 @@ void beam_shutdown();
 void beam_add_line(float sx, float sy, float ex, float ey, int intensity, rgb_t col);
 void beam_add_shot(float ex, float ey, int intensity, rgb_t col);
 
+// Shot style: 0 = procedural beam sprite; a texture = AAE's textured shots
+// (shot.png x colour, additive, radial edge fade). Takes effect for shots
+// added after the call.
+void beam_set_shot_texture(unsigned int tex);
+
 void beam_clear();
 // additive = false: black-and-white monitor (sorted alpha-over, as AAE B/W).
 void beam_draw_all(const aae::math::mat4& proj, bool additive = false);

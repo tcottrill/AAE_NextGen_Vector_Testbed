@@ -13,6 +13,7 @@
 #include "emulator.h"
 #include "iniFile.h"
 #include "crt_dialog.h"
+#include "artwork.h"
 
 // To remove those stupid rounded corners in Windows 11
 #include <dwmapi.h>
@@ -179,6 +180,16 @@ static void UpdateAspectMenu()
 	if (menu) CheckMenuItem(menu, IDM_KEEP_ASPECT, MF_BYCOMMAND | (g_keepAspect ? MF_CHECKED : MF_UNCHECKED));
 }
 
+// Settings > Artwork (Backdrop) / Overlay / Textured Shots (artwork.h).
+static void UpdateArtMenu()
+{
+	HMENU menu = GetMenu(g_hWnd);
+	if (!menu) return;
+	CheckMenuItem(menu, IDM_ART_BACKDROP, MF_BYCOMMAND | (art_get_backdrop_enabled() ? MF_CHECKED : MF_UNCHECKED));
+	CheckMenuItem(menu, IDM_ART_OVERLAY, MF_BYCOMMAND | (art_get_overlay_enabled() ? MF_CHECKED : MF_UNCHECKED));
+	CheckMenuItem(menu, IDM_SHOTS_TEXTURED, MF_BYCOMMAND | (art_get_shots_textured() ? MF_CHECKED : MF_UNCHECKED));
+}
+
 // Settings > Game: Asteroids / Asteroids Deluxe. Stored in game.ini [main] game.
 static void UpdateGameMenu()
 {
@@ -209,6 +220,7 @@ static void LoadRendererSetting()
 	g_keepAspect = get_config_int("main", "keep_aspect", 1) != 0;
 	UpdateAspectMenu();
 	UpdateGameMenu();
+	UpdateArtMenu();
 
 	g_renderer = (get_config_int("main", "renderer", RENDERER_OPENGL) == RENDERER_VULKAN)
 		? RENDERER_VULKAN : RENDERER_OPENGL;
@@ -522,6 +534,24 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		case IDM_CRT_EFFECTS:
 			crt_dialog_show(hWnd);
+			return 0;
+
+		case IDM_ART_BACKDROP:
+			art_set_backdrop_enabled(!art_get_backdrop_enabled());
+			UpdateArtMenu();
+			emu_apply_art_settings();
+			return 0;
+
+		case IDM_ART_OVERLAY:
+			art_set_overlay_enabled(!art_get_overlay_enabled());
+			UpdateArtMenu();
+			emu_apply_art_settings();
+			return 0;
+
+		case IDM_SHOTS_TEXTURED:
+			art_set_shots_textured(!art_get_shots_textured());
+			UpdateArtMenu();
+			emu_apply_art_settings();
 			return 0;
 
 		default:

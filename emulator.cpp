@@ -34,6 +34,7 @@
 // Main Rendering Code
 #include "sys_gl.h"
 #include "vector_draw.h"
+#include "artwork.h"
 #include "fbo_modern.h"
 #include "screen_quad_gl4.h"
 #include "iniFile.h"
@@ -205,6 +206,13 @@ static void crt_select_game()
 	crt_set_game(g_gameKey[g], g_gameName[g]);
 }
 
+// Load the running game's artwork and pick its shot style.
+static void art_select_game()
+{
+	art_load_game(current_game_index());
+	beam_set_shot_texture(art_shot_texture());
+}
+
 static void load_game_rects()
 {
 	for (int i = 0; i < GAME_COUNT; i++)
@@ -238,6 +246,9 @@ static void render_game_to_fbo()
 	g_screenQuad.Render(g_vecFbo->GetTexture(0),
 		(int)(r.left * sx), (int)(r.bottom * sy),
 		(int)((r.right - r.left) * sx), (int)((r.top - r.bottom) * sy));
+	// Colour gel over the whole picture (Settings > Overlay), before the CRT
+	// pass so its glow and afterglow take the gel's colour.
+	art_draw_overlay(0, 0, GAME_FBO_W, GAME_FBO_H);
 	g_gameFbo->End(0);    // back to the window's backbuffer
 
 	// Fresh mips: the CRT pass's halation reads them, and the plain blit
@@ -268,9 +279,19 @@ static void present_game_frame(double elapsedSeconds)
 		vx = (cw - vw) / 2;
 		vy = (ch - vh) / 2;
 	}
+	// Backdrop (Settings > Artwork) behind the picture; the picture is then
+	// added on top of it, as on the cabinet's half-silvered mirror.
+	const bool backdrop = art_backdrop_active();
+	if (backdrop)
+		art_draw_backdrop(vx, vy, vw, vh);
+
 	// CRT monitor pass (Settings > CRT Effects), else the plain blit.
-	if (!crt_present(g_gameFbo->GetTexture(0), GAME_FBO_W, GAME_FBO_H, elapsedSeconds, vx, vy, vw, vh))
-		g_screenQuad.Render(g_gameFbo->GetTexture(0), vx, vy, vw, vh);
+	const GLuint frameTex = g_gameFbo->GetTexture(0);
+	if (!crt_present(frameTex, GAME_FBO_W, GAME_FBO_H, elapsedSeconds, vx, vy, vw, vh, backdrop))
+	{
+		if (backdrop) art_draw_additive(frameTex, vx, vy, vw, vh);
+		else g_screenQuad.Render(frameTex, vx, vy, vw, vh);
+	}
 
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -422,6 +443,8 @@ void emu_init()
 		}
 		if (crt_init())   // a failure only leaves the plain blit
 			crt_select_game();
+		if (art_init())   // a failure only leaves the game without artwork
+			art_select_game();
 	}
 
 	if (ok)
@@ -459,6 +482,7 @@ void emu_end()
 	LOG_INFO("Calling Emu End");
 	g_emuReady = false;
 	crt_shutdown();
+	art_shutdown();
 	g_screenQuad.Shutdown();
 	delete g_gameFbo;
 	g_gameFbo = nullptr;
@@ -501,6 +525,15 @@ void emu_select_game(int game)
 		}
 	}
 	crt_select_game();
+	art_select_game();
 	FrameLimiter::Init(60.0);
 	frameavg = 0; fps_count = 0; frames = 0;
+}
+
+// Settings > Artwork / Overlay / Textured Shots changed: apply and redraw.
+void emu_apply_art_settings()
+{
+	if (!g_emuReady) return;
+	beam_set_shot_texture(art_shot_texture());
+	emu_redraw();
 }

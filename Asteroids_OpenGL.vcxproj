@@ -188,6 +188,7 @@
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\texrect.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\vector_draw.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\crt_post.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\artwork.h" />
     <ClInclude Include="crt_dialog.h" />
     <ClInclude Include="Asteroids_OpenGL\spacduel.h" />
     <ClInclude Include="Asteroids_OpenGL\deftypes.h" />
@@ -254,6 +255,7 @@
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\texrect.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\vector_draw.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\crt_post.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\artwork.cpp" />
     <ClCompile Include="crt_dialog.cpp" />
     <ClCompile Include="Asteroids_OpenGL\spacduel.cpp" />
     <ClCompile Include="Asteroids_OpenGL\er2055.cpp" />

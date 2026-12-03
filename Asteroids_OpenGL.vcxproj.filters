@@ -366,6 +366,9 @@
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\crt_post.cpp">
       <Filter>Source Files\sys_graphics</Filter>
     </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_graphics\artwork.cpp">
+      <Filter>Source Files\sys_graphics</Filter>
+    </ClCompile>
     <ClCompile Include="crt_dialog.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>

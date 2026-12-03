@@ -11,4 +11,6 @@ extern void emu_redraw();
 #include "asteroid.h"
 extern int  emu_get_game();
 extern void emu_select_game(int game);
+// Settings > Artwork / Overlay / Textured Shots changed (artwork.h switches).
+extern void emu_apply_art_settings();
 extern void emu_end();

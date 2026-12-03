@@ -21,7 +21,7 @@
 //   0 blur_h, 1 blur_v, 2 halation, 3 halation_radius, 4 contrast,
 //   5 brightness, 6 persistence, 7 persist_ms, 8 persist_tail,
 //   9 persist_tail_ms, 10 bloom, 11 bloom_spread, 12 bloom_tail, 13 bloom_core
-enum { CRT_KNOB_COUNT = 14 };
+enum { CRT_KNOB_COUNT = 17 };
 // Index of the first afterglow/bloom knob (the dialog puts a heading above it).
 enum { CRT_KNOB_FIRST_PHOSPHOR = 6 };
 
@@ -33,8 +33,9 @@ void  crt_shutdown();
 // the same picture (window resize), which does not fade the afterglow.
 // Draws into the currently bound framebuffer at viewport (x, y, w, h).
 // Returns false when the effect is off or unavailable; the caller then blits.
+// additive: add the picture onto what is there (a backdrop) instead of replacing it.
 bool  crt_present(GLuint srcTex, int srcW, int srcH, double elapsedSeconds,
-                  int x, int y, int w, int h);
+                  int x, int y, int w, int h, bool additive = false);
 
 // Every setting (enable and all knobs) is stored per game in the ini section
 // [crt_<key>]. Loads that game's values and clears the afterglow. Call after
