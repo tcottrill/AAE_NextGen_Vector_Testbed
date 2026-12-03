@@ -12,6 +12,7 @@
 #include "vector_draw.h"
 #include "crt_post.h"
 #include "artwork.h"
+#include "picture_size.h"
 #include "MathUtils.h"
 #include "sys_log.h"
 
@@ -23,13 +24,10 @@
 
 namespace {
 
-// ---- Sizes (emulator.cpp) -------------------------------------------------------
-const int VEC_SIZE = 1024;   // VEC_FBO_SIZE
-const int GAME_W = 1024;     // GAME_FBO_W
-const int GAME_H = 768;      // GAME_FBO_H
+// ---- Formats (emulator.cpp); sizes in picture_size.h ---------------------------------
 const VkFormat kFrameFormat = VK_FORMAT_R8G8B8A8_UNORM;     // GL_RGBA8 FBOs
 const VkFormat kStateFormat = VK_FORMAT_R16G16B16A16_SFLOAT; // GL_RGBA16F phosphor / bloom
-// With HDR output active the vector target and game frame are float too, so
+// With HDR output active the game frame is float too, so
 // overdriven dots and additive overlaps keep their values above 1.0.
 const VkFormat kFrameFormatHdr = VK_FORMAT_R16G16B16A16_SFLOAT;
 
@@ -41,19 +39,25 @@ uint32_t s_imageIndex = 0;
 PFN_vkResetDescriptorPool s_resetDescriptorPool = nullptr;
 
 // ---- Targets ----------------------------------------------------------------------
-RenderTargetVK s_vecRT;          // g_vecFbo: beams, 1024 x 1024, linear
-RenderTargetVK s_gameRT;         // g_gameFbo: 1024 x 768, trilinear, full mip chain
-bool s_gameValid = false;        // the game frame has been drawn at least once
-VkFormat s_picFormat = VK_FORMAT_UNDEFINED;   // format s_vecRT / s_gameRT and their pipelines use
+RenderTargetVK s_gameRT;         // g_gameFbo: the game frame, trilinear, full mip chain
+int  s_gameW = PIC_REF_W, s_gameH = PIC_REF_H;   // its size (picture_size.h)
+bool s_gameValid = false;        // the game frame holds the current beams
+VkFormat s_picFormat = VK_FORMAT_UNDEFINED;   // format s_gameRT and the pipelines drawing into it use
+bool s_lastNative = true, s_lastKeepAspect = true;   // the last frame's settings, for sizing in begin_frame
 
 RenderTargetVK s_phosF[2], s_phosS[2];   // crt_post s_phosTex / s_phosSlow ping-pong
 int  s_phosCur = 0;
+int  s_phosW = 0, s_phosH = 0;   // size the state targets were made at
 bool s_phosReady = false;        // targets exist
 bool s_phosLive = false;         // state is current (false = clear before use)
 unsigned s_phosEpoch = 0;
 
 RenderTargetVK s_bloomDown[4], s_bloomUp[3];
 int  s_bloomLW[4], s_bloomLH[4];
+RenderTargetVK s_bloomRed[PIC_BLOOM_MAX_REDUCE];   // crt_post s_bloomRed: frame -> level 0
+int  s_bloomRW[PIC_BLOOM_MAX_REDUCE], s_bloomRH[PIC_BLOOM_MAX_REDUCE];
+int  s_bloomRN = 0;
+int  s_bloomSrcW = 0, s_bloomSrcH = 0;   // frame size the reduce chain was made for
 bool s_bloomReady = false;
 
 // ---- Textures ---------------------------------------------------------------------
@@ -80,12 +84,11 @@ enum Blend {
 enum VertexKind { VERT_NONE, VERT_LINE, VERT_POINT };   // BeamLine / BeamJoin+BeamShot
 
 enum PipeId {
-	// vector target (RGBA8; RGBA16F with HDR output)
+	// game frame (RGBA8; RGBA16F with HDR output): beams, then the overlay
 	P_LINE_ALPHA, P_LINE_ADD, P_JOIN_ALPHA, P_JOIN_MAX, P_SHOT, P_SHOT_TEX,
-	// game frame (RGBA8; RGBA16F with HDR output)
-	P_PLACE, P_OVERLAY,
+	P_OVERLAY,
 	// CRT state (RGBA16F)
-	P_PHOS, P_BLOOM_PRE, P_BLOOM_DOWN, P_BLOOM_UP,
+	P_PHOS, P_BLOOM_PRE, P_BLOOM_DOWN, P_BLOOM_UP, P_BLOOM_REDUCE,
 	// window
 	P_SC_BACKDROP, P_SC_BLIT, P_SC_ADD, P_SC_CRT, P_SC_CRT_ADD,
 	P_COUNT
@@ -99,12 +102,14 @@ struct ShaderSet { VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE; };
 struct BeamPC {
 	float proj[16];
 	float aa, premult, corePower, bloomPower, bloomIntensity, overdrive, fadeInner, fadeOuter;
+	float pxPerUnitX, pxPerUnitY;   // thin-line correction (beam_common.glsl uPxPerUnit)
 };
 struct TintPC { float r, g, b, a; };
 struct CrtPC { float srcW, srcH, blurH, blurV, hal, halR, contrast, bright, persist, tail, bloomAmt; };
 struct PhosPC { float logDecayF, logDecayS, boost, thresh, curve, outSlow; };
 struct PrePC { float persist, tail; };
 struct DownPC { float hx, hy; };
+struct ReducePC { float qx, qy; };
 struct UpPC { float hx, hy, weight, gain, maxv; };
 
 // ---- Helpers ----------------------------------------------------------------------------
@@ -251,7 +256,7 @@ VkPipeline make_pipeline(const ShaderSet& sh, VkFormat format, Blend blend, Vert
 }
 
 // Shader modules, kept for rebuilding the window pipelines on a format change.
-ShaderSet s_shQuadTint, s_shCrt, s_shPhos, s_shPre, s_shDown, s_shUp;
+ShaderSet s_shQuadTint, s_shCrt, s_shPhos, s_shPre, s_shDown, s_shUp, s_shReduce;
 ShaderSet s_shLine, s_shJoin, s_shShot, s_shShotTex;
 
 void destroy_shader(ShaderSet& s)
@@ -424,17 +429,23 @@ void record_game(VkCommandBuffer cmd, const VkrFrame& f)
 	const bool streamOk = stream_reserve(bytes);
 	if (!streamOk) LOG_ERROR("Vulkan renderer: no memory for %llu bytes of beams", (unsigned long long)bytes);
 
-	// 1. Beams into the 1024 x 1024 vector texture.
-	s_vecRT.Begin(g_vk, cmd, true, 0.0f, 0.0f, 0.0f, 1.0f);
+	// 1. Beams straight into the game frame, through the game's rect; the
+	//    scissor clips them where the old 1024 x 1024 beam canvas ended.
+	s_gameRT.Begin(g_vk, cmd, true, 0.0f, 0.0f, 0.0f, 1.0f);
 	if (any && streamOk) {
-		viewport_rt(cmd, 0, 0, VEC_SIZE, VEC_SIZE, VEC_SIZE, VEC_SIZE);
+		const PicBeamView v = pic_beam_view(f.rectLeft, f.rectRight, f.rectBottom, f.rectTop, s_gameW, s_gameH);
+		viewport_rt(cmd, 0, 0, s_gameW, s_gameH, s_gameW, s_gameH);
+		VkRect2D sc{ { v.sx, v.sy }, { (uint32_t)v.sw, (uint32_t)v.sh } };
+		g_vk.vkCmdSetScissor_(cmd, 0, 1, &sc);
 		BeamPC pc{};
-		const aae::math::mat4 proj = aae::math::ortho(0.0f, (float)VEC_SIZE, (float)VEC_SIZE, 0.0f);
+		const aae::math::mat4 proj = aae::math::ortho(v.left, v.right, v.bottom, v.top);
 		memcpy(pc.proj, aae::math::value_ptr(proj), sizeof(pc.proj));
 		pc.aa = beam_aa();
 		pc.premult = 0.0f;   // additive = false
 		pc.corePower = 6.0f; pc.bloomPower = 2.5f; pc.bloomIntensity = 0.3f; pc.overdrive = 1.5f;
 		pc.fadeInner = 0.20f; pc.fadeOuter = 1.00f;
+		pc.pxPerUnitX = (float)s_gameW / std::fabs(v.right - v.left);
+		pc.pxPerUnitY = (float)s_gameH / std::fabs(v.bottom - v.top);
 		if (!lines.empty()) {
 			bind_pipe(cmd, P_LINE_ALPHA);
 			push(cmd, pc);
@@ -461,21 +472,9 @@ void record_game(VkCommandBuffer cmd, const VkrFrame& f)
 			g_vk.vkCmdDraw_(cmd, 4, (uint32_t)tex.size(), 0, 0);
 		}
 	}
-	s_vecRT.End(g_vk, cmd);
-
-	// 2. The vector texture onto the 4:3 frame at the game's rect.
-	s_gameRT.Begin(g_vk, cmd, true, 0.0f, 0.0f, 0.0f, 1.0f);
-	const float sx = (float)GAME_W / 1024.0f;
-	const float sy = (float)GAME_H / 1024.0f;
-	viewport_rt(cmd, (int)(f.rectLeft * sx), (int)(f.rectBottom * sy),
-		(int)((f.rectRight - f.rectLeft) * sx), (int)((f.rectTop - f.rectBottom) * sy), GAME_W, GAME_H);
-	bind_pipe(cmd, P_PLACE);
-	push(cmd, TintPC{ 1.0f, 1.0f, 1.0f, 1.0f });
-	bind_images(cmd, img(s_vecRT));
-	draw_quad(cmd);
 	// Colour gel over the whole picture, before the CRT pass.
 	if (art_overlay_active() && s_artHave[1]) {
-		viewport_rt(cmd, 0, 0, GAME_W, GAME_H, GAME_W, GAME_H);
+		viewport_rt(cmd, 0, 0, s_gameW, s_gameH, s_gameW, s_gameH);
 		bind_pipe(cmd, P_OVERLAY);
 		push(cmd, TintPC{ 1.0f, 1.0f, 1.0f, 1.0f });
 		bind_images(cmd, img(s_art[1]));
@@ -498,19 +497,30 @@ bool init_state_rt(RenderTargetVK& rt, int w, int h)
 	return rt.Init(g_vk, ci);
 }
 
+void destroy_phosphor()
+{
+	for (int i = 0; i < 2; ++i) { s_phosF[i].Shutdown(g_vk); s_phosS[i].Shutdown(g_vk); }
+	s_phosReady = s_phosLive = false;
+	s_phosW = s_phosH = 0;
+}
+
 // ensure_phosphor: both state images at the frame size; cleared when (re)started.
+// A new frame size remakes them (the caller has waited for the device).
 bool ensure_phosphor(VkCommandBuffer cmd)
 {
+	if (s_phosReady && (s_phosW != s_gameW || s_phosH != s_gameH)) destroy_phosphor();
 	if (!s_phosReady) {
 		bool ok = true;
 		for (int i = 0; i < 2 && ok; ++i)
-			ok = init_state_rt(s_phosF[i], GAME_W, GAME_H) && init_state_rt(s_phosS[i], GAME_W, GAME_H);
+			ok = init_state_rt(s_phosF[i], s_gameW, s_gameH) && init_state_rt(s_phosS[i], s_gameW, s_gameH);
 		if (!ok) {
-			LOG_ERROR("Vulkan CRT: phosphor state (RGBA16F %dx%d) unavailable; persistence disabled", GAME_W, GAME_H);
+			LOG_ERROR("Vulkan CRT: phosphor state (RGBA16F %dx%d) unavailable; persistence disabled", s_gameW, s_gameH);
+			destroy_phosphor();
 			return false;
 		}
 		s_phosReady = true;
 		s_phosLive = false;
+		s_phosW = s_gameW; s_phosH = s_gameH;
 	}
 	if (s_phosEpoch != crt_afterglow_epoch()) { s_phosEpoch = crt_afterglow_epoch(); s_phosLive = false; }
 	if (!s_phosLive) {
@@ -535,7 +545,7 @@ void update_phosphor(VkCommandBuffer cmd, double dt)
 	for (int out = 0; out < 2; ++out) {
 		RenderTargetVK& rt = out ? s_phosS[dst] : s_phosF[dst];
 		rt.Begin(g_vk, cmd, true, 0, 0, 0, 0);
-		viewport_rt(cmd, 0, 0, GAME_W, GAME_H, GAME_W, GAME_H);
+		viewport_rt(cmd, 0, 0, s_gameW, s_gameH, s_gameW, s_gameH);
 		bind_pipe(cmd, P_PHOS);
 		pc.outSlow = (float)out;
 		push(cmd, pc);
@@ -546,22 +556,40 @@ void update_phosphor(VkCommandBuffer cmd, double dt)
 	s_phosCur = dst;
 }
 
+void destroy_bloom()
+{
+	for (auto& rt : s_bloomDown) rt.Shutdown(g_vk);
+	for (auto& rt : s_bloomUp) rt.Shutdown(g_vk);
+	for (auto& rt : s_bloomRed) rt.Shutdown(g_vk);
+	s_bloomRN = 0;
+	s_bloomSrcW = s_bloomSrcH = 0;
+	s_bloomReady = false;
+}
+
+// crt_post ensure_bloom: level 0 is always half the 1024 x 768 reference, each
+// next level half again; a larger frame reaches level 0 by the reduce chain.
+// A new frame size remakes them (the caller has waited for the device).
 bool ensure_bloom()
 {
+	if (s_bloomReady && (s_bloomSrcW != s_gameW || s_bloomSrcH != s_gameH)) destroy_bloom();
 	if (s_bloomReady) return true;
-	int lw = GAME_W, lh = GAME_H;
+	int lw = PIC_REF_W, lh = PIC_REF_H;
 	for (int i = 0; i < 4; ++i) {
 		lw = (std::max)((lw + 1) / 2, 1);
 		lh = (std::max)((lh + 1) / 2, 1);
 		s_bloomLW[i] = lw; s_bloomLH[i] = lh;
 	}
+	s_bloomRN = pic_bloom_reduce_sizes(s_gameW, s_gameH, s_bloomRW, s_bloomRH);
 	bool ok = true;
 	for (int i = 0; i < 4 && ok; ++i) ok = init_state_rt(s_bloomDown[i], s_bloomLW[i], s_bloomLH[i]);
 	for (int i = 0; i < 3 && ok; ++i) ok = init_state_rt(s_bloomUp[i], s_bloomLW[i], s_bloomLH[i]);
+	for (int i = 0; i < s_bloomRN && ok; ++i) ok = init_state_rt(s_bloomRed[i], s_bloomRW[i], s_bloomRH[i]);
 	if (!ok) {
-		LOG_ERROR("Vulkan CRT: bloom pyramid (RGBA16F) unavailable; bloom disabled");
+		LOG_ERROR("Vulkan CRT: bloom pyramid (RGBA16F, %dx%d source) unavailable; bloom disabled", s_gameW, s_gameH);
+		destroy_bloom();
 		return false;
 	}
+	s_bloomSrcW = s_gameW; s_bloomSrcH = s_gameH;
 	s_bloomReady = true;
 	return true;
 }
@@ -570,16 +598,34 @@ void update_bloom(VkCommandBuffer cmd, bool persistOn)
 {
 	const float spread = crt_get_knob(CRT_K_BSPREAD);
 
-	// a) Prefilter into level 0.
-	s_bloomDown[0].Begin(g_vk, cmd, true);
-	viewport_rt(cmd, 0, 0, s_bloomLW[0], s_bloomLH[0], s_bloomLW[0], s_bloomLH[0]);
+	// a) Prefilter into level 0, or, for a frame larger than the reference,
+	//    into the first reduce step.
+	RenderTargetVK& pre = s_bloomRN > 0 ? s_bloomRed[0] : s_bloomDown[0];
+	const int pw = s_bloomRN > 0 ? s_bloomRW[0] : s_bloomLW[0];
+	const int ph = s_bloomRN > 0 ? s_bloomRH[0] : s_bloomLH[0];
+	pre.Begin(g_vk, cmd, true);
+	viewport_rt(cmd, 0, 0, pw, ph, pw, ph);
 	bind_pipe(cmd, P_BLOOM_PRE);
 	push(cmd, PrePC{ persistOn ? crt_get_knob(CRT_K_PERSIST) : 0.0f, crt_get_knob(CRT_K_TAIL) });
 	bind_images(cmd, img(s_gameRT),
 		persistOn ? img(s_phosF[s_phosCur]) : dummy(),
 		persistOn ? img(s_phosS[s_phosCur]) : dummy());
 	draw_quad(cmd);
-	s_bloomDown[0].End(g_vk, cmd);
+	pre.End(g_vk, cmd);
+
+	// a2) Reduce chain down to level 0, steps of at most 2:1.
+	for (int r = 1; r <= s_bloomRN; ++r) {
+		RenderTargetVK& dst = r < s_bloomRN ? s_bloomRed[r] : s_bloomDown[0];
+		const int dw = r < s_bloomRN ? s_bloomRW[r] : s_bloomLW[0];
+		const int dh = r < s_bloomRN ? s_bloomRH[r] : s_bloomLH[0];
+		dst.Begin(g_vk, cmd, true);
+		viewport_rt(cmd, 0, 0, dw, dh, dw, dh);
+		bind_pipe(cmd, P_BLOOM_REDUCE);
+		push(cmd, ReducePC{ 0.25f / (float)dw, 0.25f / (float)dh });
+		bind_images(cmd, img(s_bloomRed[r - 1]));
+		draw_quad(cmd);
+		dst.End(g_vk, cmd);
+	}
 
 	// b) Down chain 0 -> 1 -> 2 -> 3.
 	for (int l = 1; l < 4; ++l) {
@@ -629,14 +675,8 @@ void record_present(VkCommandBuffer cmd, const VkrFrame& f)
 	VK_EnsureFramePass(g_vk, cmd);   // clears the window to black
 
 	const int cw = (int)g_vk.swapchainExtent.width, ch = (int)g_vk.swapchainExtent.height;
-	int vx = 0, vy = 0, vw = cw, vh = ch;
-	if (f.keepAspect) {
-		const float aspect = (float)GAME_W / (float)GAME_H;
-		vh = (int)(cw / aspect);
-		if (vh > ch) { vh = ch; vw = (int)(ch * aspect); }
-		vx = (cw - vw) / 2;
-		vy = (ch - vh) / 2;
-	}
+	int vx, vy, vw, vh;
+	pic_viewport(cw, ch, f.keepAspect, &vx, &vy, &vw, &vh);
 
 	// Backdrop behind the picture; the picture is then added on top.
 	const bool backdrop = art_backdrop_active() && s_artHave[0];
@@ -653,11 +693,12 @@ void record_present(VkCommandBuffer cmd, const VkrFrame& f)
 	if (crtOn) {
 		bind_pipe(cmd, backdrop ? P_SC_CRT_ADD : P_SC_CRT);
 		CrtPC pc{};
-		pc.srcW = (float)GAME_W; pc.srcH = (float)GAME_H;
-		pc.blurH = crt_get_knob(CRT_K_BLUR_H);
-		pc.blurV = crt_get_knob(CRT_K_BLUR_V);
+		// Blur and halation radius in 1024 x 768 reference pixels (crt_present).
+		pc.srcW = (float)s_gameW; pc.srcH = (float)s_gameH;
+		pc.blurH = crt_get_knob(CRT_K_BLUR_H) * pic_ref_scale_x(s_gameW);
+		pc.blurV = crt_get_knob(CRT_K_BLUR_V) * pic_ref_scale_y(s_gameH);
 		pc.hal = crt_get_knob(CRT_K_HAL);
-		pc.halR = crt_get_knob(CRT_K_HAL_R);
+		pc.halR = crt_get_knob(CRT_K_HAL_R) * pic_ref_scale_y(s_gameH);
 		pc.contrast = crt_get_knob(CRT_K_CONTRAST);
 		pc.bright = crt_get_knob(CRT_K_BRIGHT);
 		pc.persist = persistOn ? crt_get_knob(CRT_K_PERSIST) : 0.0f;
@@ -692,8 +733,11 @@ void recreate_swapchain()
 
 bool ensure_picture();
 
-bool begin_frame()
+// f: the frame about to be drawn (sizes the game frame); nullptr keeps the
+// last frame's settings (blank frames).
+bool begin_frame(const VkrFrame* f)
 {
+	if (f) { s_lastNative = f->nativeRes; s_lastKeepAspect = f->keepAspect; }
 	int cw = 0, ch = 0;
 	vk_window_surface().GetDrawableSize(&cw, &ch);
 	if (cw <= 0 || ch <= 0) return false;   // minimised: nothing to present
@@ -730,7 +774,8 @@ bool load_shaders()
 		{ &s_shPre,      "fs_quad.vert", "bloom_pre.frag" },
 		{ &s_shDown,     "fs_quad.vert", "bloom_down.frag" },
 		{ &s_shUp,       "fs_quad.vert", "bloom_up.frag" },
-		{ &s_shLine,     "beam_line.vert", "beam_line.frag" },
+		{ &s_shReduce,   "fs_quad.vert", "bloom_reduce.frag" },
+		{ &s_shLine,    "beam_line.vert", "beam_line.frag" },
 		{ &s_shJoin,     "beam_join.vert", "beam_join.frag" },
 		{ &s_shShot,     "beam_shot.vert", "beam_shot.frag" },
 		{ &s_shShotTex,  "beam_shot.vert", "beam_shot_tex.frag" },
@@ -779,6 +824,7 @@ bool create_pipelines()
 		{ P_BLOOM_PRE,   &s_shPre,     kStateFormat, BLEND_NONE,     VERT_NONE },
 		{ P_BLOOM_DOWN,  &s_shDown,    kStateFormat, BLEND_NONE,     VERT_NONE },
 		{ P_BLOOM_UP,    &s_shUp,      kStateFormat, BLEND_NONE,     VERT_NONE },
+		{ P_BLOOM_REDUCE, &s_shReduce, kStateFormat, BLEND_NONE,     VERT_NONE },
 	};
 	for (auto& e : list) {
 		s_pipe[e.id] = make_pipeline(*e.s, e.f, e.b, e.v);
@@ -791,54 +837,71 @@ void destroy_picture()
 {
 	for (int i = P_LINE_ALPHA; i <= P_OVERLAY; ++i)
 		if (s_pipe[i]) { g_vk.vkDestroyPipeline_(g_vk.device, s_pipe[i], nullptr); s_pipe[i] = VK_NULL_HANDLE; }
-	s_vecRT.Shutdown(g_vk);
 	s_gameRT.Shutdown(g_vk);
 	s_gameValid = false;
 	s_picFormat = VK_FORMAT_UNDEFINED;
 }
 
-// The vector target, the game frame and the pipelines that draw into them, in
-// RGBA8 (SDR, as GL) or RGBA16F (HDR output active). Rebuilt when HDR output
-// turns on or off; the next new game frame redraws the picture.
+// The game frame's size for the swapchain as it is now (picture_size.h).
+void wanted_frame_size(int* fw, int* fh)
+{
+	int vx, vy, vw, vh;
+	pic_viewport((int)g_vk.swapchainExtent.width, (int)g_vk.swapchainExtent.height, s_lastKeepAspect,
+		&vx, &vy, &vw, &vh);
+	pic_frame_size(s_lastNative, vw, vh, fw, fh);
+}
+
+// The game frame and the pipelines that draw into it, in RGBA8 (SDR, as GL)
+// or RGBA16F (HDR output active). The pipelines are rebuilt when HDR output
+// turns on or off; the frame (and the CRT state sized from it) also when the
+// picture's size on screen or Render Resolution changes. The picture is then
+// gone: the next new game frame, or vkr_redraw, draws the beams again.
 bool ensure_picture()
 {
 	const VkFormat f = g_vk.hdrActive ? kFrameFormatHdr : kFrameFormat;
-	if (f == s_picFormat) return true;
+	int fw, fh;
+	wanted_frame_size(&fw, &fh);
+	if (f == s_picFormat && fw == s_gameW && fh == s_gameH && s_gameRT.GetMipLevels() > 1) return true;
 	if (s_picFormat != VK_FORMAT_UNDEFINED) g_vk.vkDeviceWaitIdle_(g_vk.device);
-	destroy_picture();
 
-	struct { PipeId id; ShaderSet* s; Blend b; VertexKind v; } list[] = {
-		{ P_LINE_ALPHA,  &s_shLine,     BLEND_ALPHA,    VERT_LINE },
-		{ P_LINE_ADD,    &s_shLine,     BLEND_SRCA_ONE, VERT_LINE },
-		{ P_JOIN_ALPHA,  &s_shJoin,     BLEND_ALPHA,    VERT_POINT },
-		{ P_JOIN_MAX,    &s_shJoin,     BLEND_MAX,      VERT_POINT },
-		{ P_SHOT,        &s_shShot,     BLEND_SRCA_ONE, VERT_POINT },
-		{ P_SHOT_TEX,    &s_shShotTex,  BLEND_SRCA_ONE, VERT_POINT },
-		{ P_PLACE,       &s_shQuadTint, BLEND_NONE,     VERT_NONE },
-		{ P_OVERLAY,     &s_shQuadTint, BLEND_GEL,      VERT_NONE },
-	};
-	for (auto& e : list) {
-		s_pipe[e.id] = make_pipeline(*e.s, f, e.b, e.v);
-		if (!s_pipe[e.id]) { LOG_ERROR("Vulkan renderer: pipeline %d failed", (int)e.id); destroy_picture(); return false; }
+	if (f != s_picFormat) {
+		destroy_picture();
+		struct { PipeId id; ShaderSet* s; Blend b; VertexKind v; } list[] = {
+			{ P_LINE_ALPHA,  &s_shLine,     BLEND_ALPHA,    VERT_LINE },
+			{ P_LINE_ADD,    &s_shLine,     BLEND_SRCA_ONE, VERT_LINE },
+			{ P_JOIN_ALPHA,  &s_shJoin,     BLEND_ALPHA,    VERT_POINT },
+			{ P_JOIN_MAX,    &s_shJoin,     BLEND_MAX,      VERT_POINT },
+			{ P_SHOT,        &s_shShot,     BLEND_SRCA_ONE, VERT_POINT },
+			{ P_SHOT_TEX,    &s_shShotTex,  BLEND_SRCA_ONE, VERT_POINT },
+			{ P_OVERLAY,     &s_shQuadTint, BLEND_GEL,      VERT_NONE },
+		};
+		for (auto& e : list) {
+			s_pipe[e.id] = make_pipeline(*e.s, f, e.b, e.v);
+			if (!s_pipe[e.id]) { LOG_ERROR("Vulkan renderer: pipeline %d failed", (int)e.id); destroy_picture(); return false; }
+		}
 	}
+	else {
+		s_gameRT.Shutdown(g_vk);
+		s_gameValid = false;
+	}
+	// The afterglow and bloom targets follow the frame's size.
+	destroy_phosphor();
+	destroy_bloom();
 
-	RenderTargetVKCreateInfo vec;
-	vec.width = VEC_SIZE; vec.height = VEC_SIZE;
-	vec.filter = rtFilterVK::Linear;   // fboFilter::Linear
-	vec.colorFormat = f;
-	vec.mipLevels = 1;
 	RenderTargetVKCreateInfo game;
-	game.width = GAME_W; game.height = GAME_H;
+	game.width = fw; game.height = fh;
 	game.filter = rtFilterVK::Linear;  // fboFilter::Trilinear: linear + full mip chain
 	game.colorFormat = f;
 	game.mipLevels = -1;
-	if (!s_vecRT.Init(g_vk, vec) || !s_gameRT.Init(g_vk, game) || s_gameRT.GetMipLevels() <= 1) {
-		LOG_ERROR("Vulkan renderer: picture targets (format %d) failed", (int)f);
+	if (!s_gameRT.Init(g_vk, game) || s_gameRT.GetMipLevels() <= 1) {
+		LOG_ERROR("Vulkan renderer: game frame %dx%d (format %d) failed", fw, fh, (int)f);
 		destroy_picture();
 		return false;
 	}
+	s_gameW = fw;
+	s_gameH = fh;
 	s_picFormat = f;
-	LOG_INFO("Vulkan renderer: picture targets %s", g_vk.hdrActive ? "RGBA16F (HDR output)" : "RGBA8");
+	LOG_INFO("Vulkan renderer: game frame %dx%d %s", fw, fh, g_vk.hdrActive ? "RGBA16F (HDR output)" : "RGBA8");
 	return true;
 }
 
@@ -846,17 +909,15 @@ void destroy_all()
 {
 	if (!g_vk.device) return;
 	g_vk.vkDeviceWaitIdle_(g_vk.device);
-	for (int i = 0; i < 2; ++i) { s_phosF[i].Shutdown(g_vk); s_phosS[i].Shutdown(g_vk); }
-	for (auto& rt : s_bloomDown) rt.Shutdown(g_vk);
-	for (auto& rt : s_bloomUp) rt.Shutdown(g_vk);
-	s_phosReady = s_phosLive = s_bloomReady = false;
+	destroy_phosphor();
+	destroy_bloom();
 	destroy_picture();
 	for (int i = 0; i < 3; ++i) { if (s_artHave[i]) VK_DestroyTexture(g_vk, s_art[i]); s_art[i] = VkTexture{}; s_artHave[i] = false; }
 	if (s_dummy.image) VK_DestroyTexture(g_vk, s_dummy);
 	s_dummy = VkTexture{};
 	for (auto& p : s_pipe) if (p) { g_vk.vkDestroyPipeline_(g_vk.device, p, nullptr); p = VK_NULL_HANDLE; }
 	s_scFormat = VK_FORMAT_UNDEFINED;
-	ShaderSet* sets[] = { &s_shQuadTint, &s_shCrt, &s_shPhos, &s_shPre, &s_shDown, &s_shUp,
+	ShaderSet* sets[] = { &s_shQuadTint, &s_shCrt, &s_shPhos, &s_shPre, &s_shDown, &s_shUp, &s_shReduce,
 		&s_shLine, &s_shJoin, &s_shShot, &s_shShotTex };
 	for (ShaderSet* s : sets) destroy_shader(*s);
 	for (auto& s : s_stream) {
@@ -936,7 +997,7 @@ bool vkr_hdr_active() { return s_init && g_vk.hdrActive; }
 
 void vkr_render_frame(const VkrFrame& f)
 {
-	if (!s_init || !begin_frame()) return;
+	if (!s_init || !begin_frame(&f)) return;
 	VkCommandBuffer cmd = cur_cmd();
 	record_game(cmd, f);
 	record_present(cmd, f);
@@ -945,16 +1006,19 @@ void vkr_render_frame(const VkrFrame& f)
 
 void vkr_redraw(const VkrFrame& f)
 {
-	if (!s_init || !begin_frame()) return;
+	if (!s_init || !begin_frame(&f)) return;
 	VkrFrame again = f;
 	again.elapsedSeconds = 0.0;   // a redraw does not fade the afterglow
-	record_present(cur_cmd(), again);
+	VkCommandBuffer cmd = cur_cmd();
+	// The frame was rebuilt for a new size: draw the kept beams into it again.
+	if (!s_gameValid) record_game(cmd, again);
+	record_present(cmd, again);
 	end_frame();
 }
 
 void vkr_present_blank()
 {
-	if (!s_init || !begin_frame()) return;
+	if (!s_init || !begin_frame(nullptr)) return;
 	VK_EnsureFramePass(g_vk, cur_cmd());
 	end_frame();
 }

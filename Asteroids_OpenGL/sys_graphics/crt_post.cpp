@@ -6,6 +6,7 @@
 #include "sys_log.h"
 #include "iniFile.h"
 #include "vector_draw.h"   // beam_cfg (Vector lines knobs)
+#include "picture_size.h"  // 1024 x 768 reference units, bloom reduce chain
 
 #include <cmath>
 #include <algorithm>
@@ -183,6 +184,24 @@ void main(){
 }
 )";
 
+// Bloom reduce: a frame larger than the 1024 x 768 reference is brought down to
+// bloom level 0 by steps of at most 2:1, four bilinear taps a quarter of a
+// destination texel out (exactly a 2 x 2 box at 2:1).
+static const char* BLOOM_REDUCE_FS_SRC = R"(
+#version 330 core
+in vec2 vUV;
+out vec4 fragColor;
+uniform sampler2D uSrc;
+uniform vec2 uQuarter;     // 0.25 / dstSize
+void main(){
+    vec3 sum = texture(uSrc, vUV + vec2(-uQuarter.x, -uQuarter.y)).rgb;
+    sum += texture(uSrc, vUV + vec2( uQuarter.x, -uQuarter.y)).rgb;
+    sum += texture(uSrc, vUV + vec2(-uQuarter.x,  uQuarter.y)).rgb;
+    sum += texture(uSrc, vUV + vec2( uQuarter.x,  uQuarter.y)).rgb;
+    fragColor = vec4(sum * 0.25, 1.0);
+}
+)";
+
 static const char* BLOOM_UP_FS_SRC = R"(
 #version 330 core
 in vec2 vUV;
@@ -275,10 +294,10 @@ static float clamp_knob(int i, float v)
 // ---- GL state ------------------------------------------------------------------
 
 static GLuint s_vao = 0, s_vbo = 0;
-static GLuint s_crtProg = 0, s_phosProg = 0, s_preProg = 0, s_downProg = 0, s_upProg = 0;
+static GLuint s_crtProg = 0, s_phosProg = 0, s_preProg = 0, s_downProg = 0, s_upProg = 0, s_redProg = 0;
 static GLint uCrtSrcSize, uCrtBlurH, uCrtBlurV, uCrtHal, uCrtHalR, uCrtContrast,
              uCrtBright, uCrtPersist, uCrtTail, uCrtBloomAmt;
-static GLint uPhosDecay, uPhosBoost, uPhosThresh, uPhosCurve, uPrePersist, uPreTail, uDownHalf, uUpHalf, uUpWeight, uUpGain, uUpMax;
+static GLint uPhosDecay, uPhosBoost, uPhosThresh, uPhosCurve, uPrePersist, uPreTail, uDownHalf, uUpHalf, uUpWeight, uUpGain, uUpMax, uRedQuarter;
 
 static GLuint s_phosTex[2] = { 0, 0 };    // fast RGB + white weight, ping-pong
 static GLuint s_phosSlow[2] = { 0, 0 };   // slow tail RGB, ping-pong with s_phosTex
@@ -288,6 +307,9 @@ static bool   s_phosFailed = false;
 
 static GLuint s_bloomDown[4] = { 0, 0, 0, 0 };
 static GLuint s_bloomUp[3] = { 0, 0, 0 };
+static GLuint s_bloomRed[PIC_BLOOM_MAX_REDUCE] = {};   // frame -> level 0 steps (larger frames only)
+static int    s_bloomRW[PIC_BLOOM_MAX_REDUCE], s_bloomRH[PIC_BLOOM_MAX_REDUCE];
+static int    s_bloomRN = 0;
 static GLuint s_bloomFbo = 0;
 static int    s_bloomLW[4], s_bloomLH[4];
 static int    s_bloomSrcW = 0, s_bloomSrcH = 0;
@@ -350,6 +372,9 @@ static void destroy_bloom()
     if (s_bloomUp[0]) glDeleteTextures(3, s_bloomUp);
     for (int i = 0; i < 4; ++i) s_bloomDown[i] = 0;
     for (int i = 0; i < 3; ++i) s_bloomUp[i] = 0;
+    if (s_bloomRN > 0) glDeleteTextures(s_bloomRN, s_bloomRed);
+    for (GLuint& t : s_bloomRed) t = 0;
+    s_bloomRN = 0;
     if (s_bloomFbo) glDeleteFramebuffers(1, &s_bloomFbo);
     s_bloomFbo = 0;
     s_bloomSrcW = s_bloomSrcH = 0;
@@ -429,30 +454,39 @@ static void update_phosphor(GLuint srcTex, double dt)
     s_phosCur = dst;
 }
 
-// Pyramid for a w x h source: level 0 is half the source, each next half again.
+// Pyramid for a w x h source. Level 0 is always half the 1024 x 768 reference
+// frame, each next level half again, so the bloom keeps its spread relative to
+// the picture at any frame size; a larger frame is first brought down to level
+// 0 by the reduce chain (picture_size.h). With the 1024 x 768 frame there is
+// no reduce step and level 0 is half the source, as before.
 static bool ensure_bloom(int w, int h)
 {
     if (s_bloomFailed) return false;
     if (s_bloomDown[0] && s_bloomSrcW == w && s_bloomSrcH == h) return true;
 
     destroy_bloom();
-    int lw = w, lh = h;
+    int lw = PIC_REF_W, lh = PIC_REF_H;
     for (int i = 0; i < 4; ++i) {
         lw = (std::max)((lw + 1) / 2, 1);
         lh = (std::max)((lh + 1) / 2, 1);
         s_bloomLW[i] = lw; s_bloomLH[i] = lh;
     }
+    const int nRed = s_redProg ? pic_bloom_reduce_sizes(w, h, s_bloomRW, s_bloomRH) : 0;
     glGenTextures(4, s_bloomDown);
     glGenTextures(3, s_bloomUp);
+    if (nRed > 0) glGenTextures(nRed, s_bloomRed);
+    s_bloomRN = nRed;
     glGenFramebuffers(1, &s_bloomFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, s_bloomFbo);
     bool ok = s_bloomFbo != 0;
-    for (int i = 0; ok && i < 7; ++i) {
-        const GLuint t = i < 4 ? s_bloomDown[i] : s_bloomUp[i - 4];
+    for (int i = 0; ok && i < 7 + nRed; ++i) {
+        const GLuint t = i < 4 ? s_bloomDown[i] : (i < 7 ? s_bloomUp[i - 4] : s_bloomRed[i - 7]);
         const int lv = i < 4 ? i : i - 4;
+        const int tw = i < 7 ? s_bloomLW[lv] : s_bloomRW[i - 7];
+        const int th = i < 7 ? s_bloomLH[lv] : s_bloomRH[i - 7];
         if (!t) { ok = false; break; }
         glBindTexture(GL_TEXTURE_2D, t);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, s_bloomLW[lv], s_bloomLH[lv], 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA16F, tw, th, 0, GL_RGBA, GL_HALF_FLOAT, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -481,8 +515,13 @@ static void update_bloom(GLuint srcTex, bool persistOn)
         glViewport(0, 0, s_bloomLW[lv], s_bloomLH[lv]);
     };
 
-    // a) Prefilter into level 0 (2:1 bilinear of level 0 = box filter).
-    target(s_bloomDown[0], 0);
+    // a) Prefilter into level 0 (2:1 bilinear of level 0 = box filter), or,
+    //    for a frame larger than the reference, into the first reduce step.
+    if (s_bloomRN > 0) {
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_bloomRed[0], 0);
+        glViewport(0, 0, s_bloomRW[0], s_bloomRH[0]);
+    }
+    else target(s_bloomDown[0], 0);
     glUseProgram(s_preProg);
     glUniform1f(uPrePersist, persistOn ? s_knob[K_PERSIST] : 0.0f);
     glUniform1f(uPreTail, s_knob[K_TAIL]);
@@ -496,6 +535,26 @@ static void update_bloom(GLuint srcTex, bool persistOn)
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, 0);
     glActiveTexture(GL_TEXTURE0);
+
+    // a2) Reduce chain down to level 0, steps of at most 2:1.
+    if (s_bloomRN > 0) {
+        glUseProgram(s_redProg);
+        for (int r = 1; r <= s_bloomRN; ++r) {
+            int dw, dh;
+            if (r < s_bloomRN) {
+                glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_bloomRed[r], 0);
+                dw = s_bloomRW[r]; dh = s_bloomRH[r];
+                glViewport(0, 0, dw, dh);
+            }
+            else {
+                target(s_bloomDown[0], 0);
+                dw = s_bloomLW[0]; dh = s_bloomLH[0];
+            }
+            glUniform2f(uRedQuarter, 0.25f / (float)dw, 0.25f / (float)dh);
+            glBindTexture(GL_TEXTURE_2D, s_bloomRed[r - 1]);
+            glDrawArrays(GL_TRIANGLES, 0, 6);
+        }
+    }
 
     // b) Down chain 0 -> 1 -> 2 -> 3.
     glUseProgram(s_downProg);
@@ -601,6 +660,13 @@ bool crt_init()
         uUpWeight = glGetUniformLocation(s_upProg, "uAddWeight");
         uUpGain   = glGetUniformLocation(s_upProg, "uGain");
         uUpMax    = glGetUniformLocation(s_upProg, "uMax");
+        // Without the reduce pass a large frame is prefiltered straight to level 0.
+        s_redProg = build(BLOOM_REDUCE_FS_SRC);
+        if (s_redProg) {
+            glUseProgram(s_redProg);
+            glUniform1i(glGetUniformLocation(s_redProg, "uSrc"), 0);
+            uRedQuarter = glGetUniformLocation(s_redProg, "uQuarter");
+        }
     }
     else {
         LOG_ERROR("CRT: bloom shaders unavailable; bloom disabled");
@@ -615,9 +681,9 @@ void crt_shutdown()
 {
     destroy_phosphor();
     destroy_bloom();
-    GLuint progs[5] = { s_crtProg, s_phosProg, s_preProg, s_downProg, s_upProg };
+    GLuint progs[6] = { s_crtProg, s_phosProg, s_preProg, s_downProg, s_upProg, s_redProg };
     for (GLuint p : progs) if (p) glDeleteProgram(p);
-    s_crtProg = s_phosProg = s_preProg = s_downProg = s_upProg = 0;
+    s_crtProg = s_phosProg = s_preProg = s_downProg = s_upProg = s_redProg = 0;
     if (s_vbo) glDeleteBuffers(1, &s_vbo);
     if (s_vao) glDeleteVertexArrays(1, &s_vao);
     s_vbo = s_vao = 0;
@@ -660,11 +726,13 @@ bool crt_present(GLuint srcTex, int srcW, int srcH, double elapsedSeconds,
     glBindFramebuffer(GL_FRAMEBUFFER, (GLuint)prevFbo);
     glViewport(x, y, w, h);
     glUseProgram(s_crtProg);
+    // Blur and halation radius are in 1024 x 768 reference pixels: scaled to
+    // the frame, they cover the same part of the picture at any frame size.
     glUniform2f(uCrtSrcSize, (float)srcW, (float)srcH);
-    glUniform1f(uCrtBlurH, s_knob[K_BLUR_H]);
-    glUniform1f(uCrtBlurV, s_knob[K_BLUR_V]);
+    glUniform1f(uCrtBlurH, s_knob[K_BLUR_H] * pic_ref_scale_x(srcW));
+    glUniform1f(uCrtBlurV, s_knob[K_BLUR_V] * pic_ref_scale_y(srcH));
     glUniform1f(uCrtHal, s_knob[K_HAL]);
-    glUniform1f(uCrtHalR, s_knob[K_HAL_R]);
+    glUniform1f(uCrtHalR, s_knob[K_HAL_R] * pic_ref_scale_y(srcH));
     glUniform1f(uCrtContrast, s_knob[K_CONTRAST]);
     glUniform1f(uCrtBright, s_knob[K_BRIGHT]);
     glUniform1f(uCrtPersist, persistOn ? s_knob[K_PERSIST] : 0.0f);

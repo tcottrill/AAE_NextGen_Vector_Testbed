@@ -19,7 +19,10 @@
 
 // To remove those stupid rounded corners in Windows 11
 #include <dwmapi.h>
-#pragma comment(lib, "dwmapi.lib") 
+#pragma comment(lib, "dwmapi.lib")
+// Per-Monitor V2 DPI: the monitor's DPI for the starting window size.
+#include <ShellScalingApi.h>
+#pragma comment(lib, "Shcore.lib")
 
 #define MAX_LOADSTRING 100
 
@@ -245,6 +248,33 @@ static void UpdateAspectMenu()
 	if (menu) CheckMenuItem(menu, IDM_KEEP_ASPECT, MF_BYCOMMAND | (g_keepAspect ? MF_CHECKED : MF_UNCHECKED));
 }
 
+// Settings > Render Resolution: Match Window draws the game frame at the
+// picture's size on screen; 1024 draws it at 1024 x 768 and scales that up.
+// Stored in game.ini [main] render_res (0 = match window, 1024).
+static bool g_renderNative = true;
+
+bool win_get_render_native()
+{
+	return g_renderNative;
+}
+
+static void UpdateResolutionMenu()
+{
+	HMENU menu = GetMenu(g_hWnd);
+	if (!menu) return;
+	CheckMenuRadioItem(menu, IDM_RES_NATIVE, IDM_RES_1024,
+		g_renderNative ? IDM_RES_NATIVE : IDM_RES_1024, MF_BYCOMMAND);
+}
+
+static void SelectResolution(bool native)
+{
+	if (native == g_renderNative) return;
+	g_renderNative = native;
+	set_config_int("main", "render_res", native ? 0 : 1024);
+	UpdateResolutionMenu();
+	emu_redraw();   // rebuilds the frame at the new size and redraws the beams
+}
+
 // Settings > Artwork (Backdrop) / Overlay / Textured Shots (artwork.h).
 static void UpdateArtMenu()
 {
@@ -284,6 +314,8 @@ static void LoadRendererSetting()
 {
 	g_keepAspect = get_config_int("main", "keep_aspect", 1) != 0;
 	UpdateAspectMenu();
+	g_renderNative = get_config_int("main", "render_res", 0) != 1024;
+	UpdateResolutionMenu();
 	UpdateGameMenu();
 	UpdateArtMenu();
 
@@ -424,6 +456,15 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 	UNREFERENCED_PARAMETER(hPrevInstance);
 	UNREFERENCED_PARAMETER(lpCmdLine);
 
+	// Per-Monitor V2 DPI awareness, before any window exists: the client area
+	// is then in real pixels, so the game frame (Render Resolution > Match
+	// Window) is drawn at the display's own resolution instead of being
+	// stretched by Windows at scaling above 100%. Menus, dialogs and the
+	// title bar are scaled by Windows; the window size is set per DPI below
+	// and on WM_DPICHANGED.
+	if (!SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2))
+		SetProcessDPIAware();
+
 	// Initialize global strings (baseline)
 	LoadStringW(hInstance, IDS_APP_TITLE, szTitle, MAX_LOADSTRING);
 	LoadStringW(hInstance, IDC_ASTEROIDSOPENGL, szWindowClass, MAX_LOADSTRING);
@@ -543,20 +584,25 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 	const DWORD dwExStyle = WS_EX_APPWINDOW;
 	const DWORD dwStyle = WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
 
-	// Requested client size is SCREEN_W/SCREEN_H.
+	// Requested client size is SCREEN_W/SCREEN_H at 100% scaling, scaled to
+	// the primary monitor's DPI (the window opens there).
+	const monsel::MonitorDesc primary = monsel::Primary();
+	UINT dpiX = 96, dpiY = 96;
+	if (FAILED(GetDpiForMonitor(primary.handle, MDT_EFFECTIVE_DPI, &dpiX, &dpiY)) || dpiX == 0)
+		dpiX = 96;
 	RECT wr;
 	wr.left = 0;
 	wr.top = 0;
-	wr.right = SCREEN_W;
-	wr.bottom = SCREEN_H;
+	wr.right = MulDiv(SCREEN_W, (int)dpiX, 96);
+	wr.bottom = MulDiv(SCREEN_H, (int)dpiX, 96);
 
-	AdjustWindowRectEx(&wr, dwStyle, TRUE, dwExStyle);
+	AdjustWindowRectExForDpi(&wr, dwStyle, TRUE, dwExStyle, dpiX);
 
 	const int winW = (wr.right - wr.left);
 	const int winH = (wr.bottom - wr.top);
 
 	// Centred in the primary monitor's work area (excludes taskbar).
-	const RECT start = monsel::CenterInWorkArea(winW, winH, monsel::Primary());
+	const RECT start = monsel::CenterInWorkArea(winW, winH, primary);
 	const int posX = start.left;
 	const int posY = start.top;
 
@@ -636,6 +682,14 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			set_config_int("main", "keep_aspect", g_keepAspect ? 1 : 0);
 			UpdateAspectMenu();
 			emu_redraw();
+			return 0;
+
+		case IDM_RES_NATIVE:
+			SelectResolution(true);
+			return 0;
+
+		case IDM_RES_1024:
+			SelectResolution(false);
 			return 0;
 
 		case IDM_GAME_ASTEROID:
@@ -766,6 +820,22 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		const int newH = (int)HIWORD(lParam);
 		UpdateClientSizeAndOrtho(hWnd, newW, newH);
 		emu_redraw();   // show the frame at the new size right away
+		return 0;
+	}
+
+	case WM_DPICHANGED:
+	{
+		// Moved to a monitor with other scaling (or the scaling changed):
+		// take Windows' suggested rect, or refill the monitor in fullscreen.
+		// WM_SIZE then resizes the game frame.
+		if (g_fullscreen)
+			FitToMonitor(hWnd);
+		else
+		{
+			const RECT* r = (const RECT*)lParam;
+			SetWindowPos(hWnd, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top,
+				SWP_NOZORDER | SWP_NOACTIVATE);
+		}
 		return 0;
 	}
 

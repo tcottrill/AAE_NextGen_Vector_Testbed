@@ -9,4 +9,5 @@ layout(push_constant) uniform BeamPC {
     float uOverdrive;
     float uFadeInner;
     float uFadeOuter;
+    vec2  uPxPerUnit;   // target pixels per canvas unit (x, y): thin-line correction
 } pc;

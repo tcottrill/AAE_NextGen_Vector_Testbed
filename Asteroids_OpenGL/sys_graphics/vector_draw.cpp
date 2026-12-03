@@ -10,6 +10,7 @@
 #include "sys_log.h"
 #include <vector>
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstddef>
 #include <unordered_map>
@@ -79,6 +80,7 @@ layout(location=2) in float inHalf;
 layout(location=3) in vec4  inColor;
 uniform mat4  uProj;
 uniform float uAA;
+uniform vec2  uPxPerUnit;   // target pixels per canvas unit (x, y)
 out vec2  vLocal;
 out float vLen;
 out float vHalf;
@@ -89,13 +91,23 @@ void main() {
     float len = length(d);
     vec2  dir = (len > 0.0001) ? d/len : vec2(1.0,0.0);
     vec2  nrm = vec2(-dir.y, dir.x);
+    // Thin-line correction: the drawn width never goes below 1 px; a
+    // narrower line is drawn 1 px wide and dimmed by the same ratio, so it
+    // carries the same light and stays steady instead of breaking up.
+    float pxPerUnit = length(nrm * uPxPerUnit);
+    float hw   = inHalf;
+    float dim  = 1.0;
+    if (pxPerUnit > 0.0 && 2.0 * inHalf * pxPerUnit < 1.0) {
+        dim  = 2.0 * inHalf * pxPerUnit;
+        hw   = 0.5 / pxPerUnit;
+    }
     vec2  q   = kQuad[gl_VertexID];
     float along = q.x * (len + 2.0*uAA) - uAA;
-    float perp  = q.y * (inHalf + uAA);
+    float perp  = q.y * (hw + uAA);
     vec2  pos   = inP0 + dir*along + nrm*perp;
     gl_Position = uProj * vec4(pos, 0.0, 1.0);
     vLocal = vec2(along, perp);
-    vLen = len; vHalf = inHalf; vColor = inColor;
+    vLen = len; vHalf = hw; vColor = vec4(inColor.rgb, inColor.a * dim);
 }
 )GLSL";
 
@@ -124,16 +136,25 @@ layout(location=1) in float inHalf;
 layout(location=2) in vec4  inColor;
 uniform mat4  uProj;
 uniform float uAA;
+uniform vec2  uPxPerUnit;   // target pixels per canvas unit (x, y)
 out vec2  vLocal;
 out float vRad;
 out vec4  vColor;
 const vec2 kQuad[4] = vec2[](vec2(-1,-1), vec2(1,-1), vec2(-1,1), vec2(1,1));
 void main() {
+    // Thin-line correction, as the lines: at least 1 px across, dimmed by
+    // the same ratio (on the narrower axis of an anisotropic projection).
+    float pxPerUnit = min(uPxPerUnit.x, uPxPerUnit.y);
     float r = inHalf;
+    float dim = 1.0;
+    if (pxPerUnit > 0.0 && 2.0 * inHalf * pxPerUnit < 1.0) {
+        dim = 2.0 * inHalf * pxPerUnit;
+        r   = 0.5 / pxPerUnit;
+    }
     vec2 q = kQuad[gl_VertexID];
     vec2 ext = q * (r + uAA);
     gl_Position = uProj * vec4(inCenter + ext, 0.0, 1.0);
-    vLocal = ext; vRad = r; vColor = inColor;
+    vLocal = ext; vRad = r; vColor = vec4(inColor.rgb, inColor.a * dim);
 }
 )GLSL";
 
@@ -148,8 +169,9 @@ out vec4 frag;
 void main() {
     float cov = clamp((vRad - length(vLocal))/uAA + 0.5, 0.0, 1.0);
     if (cov <= 0.0) discard;
+    // vColor.a is 1 except where the thin-line correction dims the join.
     if (uPremult > 0.5)
-        frag = vec4(vColor.rgb * cov, cov);
+        frag = vec4(vColor.rgb * cov * vColor.a, cov * vColor.a);
     else
         frag = vec4(vColor.rgb, vColor.a * cov);
 }
@@ -369,11 +391,17 @@ void beam_draw_all(const mat4& proj, bool additive)
     }
 
     const float* P = value_ptr(proj);
+    // Pixels per canvas unit on the bound target, for the thin-line correction.
+    GLint vp[4] = { 0, 0, 0, 0 };
+    glGetIntegerv(GL_VIEWPORT, vp);
+    const float pxX = std::fabs(P[0]) * 0.5f * (float)vp[2];
+    const float pxY = std::fabs(P[5]) * 0.5f * (float)vp[3];
 
     if (!g_lines.empty()) {
         glUseProgram(progLine);
         glUniformMatrix4fv(glGetUniformLocation(progLine, "uProj"), 1, GL_FALSE, P);
         glUniform1f(glGetUniformLocation(progLine, "uAA"), uAA);
+        glUniform2f(glGetUniformLocation(progLine, "uPxPerUnit"), pxX, pxY);
         glBindBuffer(GL_ARRAY_BUFFER, vboLine);
         glBufferData(GL_ARRAY_BUFFER, g_lines.size() * sizeof(BeamLine), g_lines.data(), GL_STREAM_DRAW);
         glBindVertexArray(vaoLine);
@@ -384,6 +412,7 @@ void beam_draw_all(const mat4& proj, bool additive)
         glUseProgram(progJoin);
         glUniformMatrix4fv(glGetUniformLocation(progJoin, "uProj"), 1, GL_FALSE, P);
         glUniform1f(glGetUniformLocation(progJoin, "uAA"), uAA);
+        glUniform2f(glGetUniformLocation(progJoin, "uPxPerUnit"), pxX, pxY);
         glUniform1f(glGetUniformLocation(progJoin, "uPremult"), additive ? 1.0f : 0.0f);
         if (additive) glBlendEquation(GL_MAX);
         glBindBuffer(GL_ARRAY_BUFFER, vboJoin);

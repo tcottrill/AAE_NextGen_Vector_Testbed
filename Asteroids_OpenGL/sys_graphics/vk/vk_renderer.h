@@ -7,11 +7,12 @@
 // Every pass is the GL pass with the same shader maths (shaders/vk/*.vert/frag
 // are line-for-line ports), the same render target sizes and formats and the
 // same blend modes:
-//   1. beams into the 1024 x 1024 vector target (RGBA8; RGBA16F with HDR
-//      output, so overdriven dots keep values above 1.0)
-//   2. the vector target onto the 1024 x 768 game frame at the game's rect,
-//      the overlay gel multiplied in, then the frame's mip chain (same format)
-//   3. to the window: backdrop, then the CRT pass (RGBA16F phosphor state and
+//   1. beams straight into the game frame through the game's rect (RGBA8;
+//      RGBA16F with HDR output, so overdriven dots keep values above 1.0),
+//      the overlay gel multiplied in, then the frame's mip chain. The frame
+//      is the picture's size on screen (Render Resolution > Match Window) or
+//      1024 x 768 (picture_size.h)
+//   2. to the window: backdrop, then the CRT pass (RGBA16F phosphor state and
 //      bloom pyramid) or the plain / additive blit
 // Offscreen passes use the GL viewports unchanged; only the window pass is
 // flipped, so the picture lands the right way up.
@@ -37,16 +38,19 @@ bool vkr_hdr_active();
 // What one frame needs from the emulator.
 struct VkrFrame
 {
-	// Where the vector texture goes on the 1024 x 1024 canvas (emulator.cpp
+	// Where the beam canvas goes on the 1024 x 1024 frame canvas (emulator.cpp
 	// GameRect: left, right, bottom, top).
 	float rectLeft, rectRight, rectBottom, rectTop;
 	bool  keepAspect;       // Settings > Keep 4:3 Aspect
+	bool  nativeRes;        // Settings > Render Resolution: Match Window (false = 1024 x 768)
 	double elapsedSeconds;  // emulated time since the last new frame; 0 = redraw
 };
 
 // A new game frame: beams, game frame, window. Presents.
 void vkr_render_frame(const VkrFrame& f);
-// The last game frame again at the window's current size (window resize).
+// The last game frame again at the window's current size (window resize). If
+// the game frame had to be rebuilt for the new size, the beams (kept until the
+// game's next frame) are drawn into it again first.
 void vkr_redraw(const VkrFrame& f);
 // Presents a black frame (no game running).
 void vkr_present_blank();

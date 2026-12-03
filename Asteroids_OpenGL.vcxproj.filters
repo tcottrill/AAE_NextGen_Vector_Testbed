@@ -175,6 +175,7 @@
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\vector_draw.h"><Filter>Graphics</Filter></ClInclude>
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\crt_post.cpp"><Filter>Graphics</Filter></ClCompile>
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\crt_post.h"><Filter>Graphics</Filter></ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\picture_size.h"><Filter>Graphics</Filter></ClInclude>
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\artwork.cpp"><Filter>Graphics</Filter></ClCompile>
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\artwork.h"><Filter>Graphics</Filter></ClInclude>
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\colordefs.h"><Filter>Graphics</Filter></ClInclude>
@@ -221,6 +222,7 @@
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_shot_tex.frag"><Filter>Graphics\Vulkan\Shaders</Filter></CustomBuild>
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_down.frag"><Filter>Graphics\Vulkan\Shaders</Filter></CustomBuild>
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_pre.frag"><Filter>Graphics\Vulkan\Shaders</Filter></CustomBuild>
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_reduce.frag"><Filter>Graphics\Vulkan\Shaders</Filter></CustomBuild>
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_up.frag"><Filter>Graphics\Vulkan\Shaders</Filter></CustomBuild>
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\crt.frag"><Filter>Graphics\Vulkan\Shaders</Filter></CustomBuild>
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\fs_quad.vert"><Filter>Graphics\Vulkan\Shaders</Filter></CustomBuild>

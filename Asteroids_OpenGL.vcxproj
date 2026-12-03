@@ -203,6 +203,7 @@
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\vector_draw.h" />
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\crt_post.cpp" />
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\crt_post.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_graphics\picture_size.h" />
     <ClCompile Include="Asteroids_OpenGL\sys_graphics\artwork.cpp" />
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\artwork.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_graphics\colordefs.h" />
@@ -258,6 +259,7 @@
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\beam_shot_tex.frag" />
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_down.frag" />
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_pre.frag" />
+    <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_reduce.frag" />
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\bloom_up.frag" />
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\crt.frag" />
     <CustomBuild Include="Asteroids_OpenGL\shaders\vk\fs_quad.vert" />

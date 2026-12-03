@@ -42,6 +42,7 @@
 #include "winmain.h"
 #include "crt_post.h"
 #include "vk_renderer.h"
+#include "picture_size.h"
 
 // Debug primitive Drawing Code
 #include "debug_draw.h"
@@ -163,26 +164,27 @@ void video_update(int dummy)
 ///////////////////////  MAIN LOOP /////////////////////////////////////
 
 // -----------------------------------------------------------------------------
-// Video pipeline (the same as AAE's VECSIM path)
-//   1. The beams are drawn 1:1 into g_vecFbo, a 1024 x 1024 texture, in raw
-//      VECSIM coordinates (x 0..1040, y 0..880 top to bottom).
-//   2. That texture is placed on g_gameFbo, the 1024 x 768 (4:3) frame, as a
-//      quad at the game's rect (video_vecsim.ini's full_* values) on a
-//      1024 x 1024 canvas. The rect is taller than the canvas, so the picture
-//      is stretched in Y: the vectors are drawn large and scaled to fit, which
-//      looks better than drawing them at the final size. Effect passes go
-//      after this step later, reading g_gameFbo's texture.
-//   3. present_game_frame() draws g_gameFbo to the window: letterboxed at
+// Video pipeline
+//   1. The beams are drawn straight into g_gameFbo, the game frame, in the
+//      driver's canvas units (Asteroids: raw VECSIM coordinates, x 0..1040,
+//      y 0..880 top to bottom; the AVG games and Solar Quest: 0..1024). The
+//      projection is the game's rect (video_vecsim.ini's full_* values: where
+//      a 1024 x 1024 beam canvas sits on a 1024 x 1024 frame canvas) turned
+//      round, so the picture lands where AAE's VECSIM path put it, without
+//      the 1024 x 1024 texture in between (picture_size.h pic_beam_view).
+//      The colour overlay is multiplied in, then the frame's mip chain.
+//   2. present_game_frame() draws g_gameFbo to the window: letterboxed at
 //      4:3, or stretched over the whole client (Settings > Keep 4:3 Aspect).
+// The game frame is the picture's size on screen (Settings > Render
+// Resolution > Match Window), so the beams are drawn at the display's own
+// resolution, or 1024 x 768 (scaled up, as before). Knobs in frame pixels are
+// in 1024 x 768 reference units (crt_post.cpp scales them).
 // -----------------------------------------------------------------------------
-static const int VEC_FBO_SIZE = 1024;
-static const int GAME_FBO_W = 1024;
-static const int GAME_FBO_H = 768;
-static multifbo* g_vecFbo = nullptr;
 static multifbo* g_gameFbo = nullptr;
+static int g_gameFboW = PIC_REF_W, g_gameFboH = PIC_REF_H;
 static ScreenQuadGL4 g_screenQuad;
 
-// Where the vector texture goes on the 1024 x 1024 canvas, per game.
+// Where the beam canvas goes on the 1024 x 1024 frame canvas, per game.
 struct GameRect { float left, right, bottom, top; };
 static GameRect g_gameRect[GAME_COUNT] = {
 	{ 0.0f, 1024.0f, -225.0f, 1067.0f },   // asteroid (AAE video_vecsim.ini)
@@ -213,6 +215,7 @@ static VkrFrame vk_frame(double elapsedSeconds)
 	VkrFrame f;
 	f.rectLeft = r.left; f.rectRight = r.right; f.rectBottom = r.bottom; f.rectTop = r.top;
 	f.keepAspect = win_get_keep_aspect();
+	f.nativeRes = win_get_render_native();
 	f.elapsedSeconds = elapsedSeconds;
 	return f;
 }
@@ -243,30 +246,49 @@ static void load_game_rects()
 	}
 }
 
+// The picture's place in the window now (GL coordinates).
+static void picture_viewport(int* vx, int* vy, int* vw, int* vh)
+{
+	int cw = 0, ch = 0;
+	win_get_client_size(&cw, &ch);
+	pic_viewport(cw, ch, win_get_keep_aspect(), vx, vy, vw, vh);
+}
+
+// Size the game frame for the window as it is now (picture_size.h). true =
+// it was rebuilt, so its old picture is gone and must be drawn again.
+static bool ensure_game_fbo()
+{
+	int vx, vy, vw, vh;
+	picture_viewport(&vx, &vy, &vw, &vh);
+	if (vw <= 0 || vh <= 0) return false;   // minimised: keep the frame as it is
+	int fw, fh;
+	pic_frame_size(win_get_render_native(), vw, vh, &fw, &fh);
+	if (fw == g_gameFboW && fh == g_gameFboH) return false;
+	g_gameFbo->Resize(fw, fh);
+	g_gameFboW = fw;
+	g_gameFboH = fh;
+	return true;
+}
+
 static void render_game_to_fbo()
 {
-	// 1. Beams into the 1024 x 1024 vector texture.
-	g_vecFbo->Begin();
+	ensure_game_fbo();
+
+	// 1. Beams straight into the game frame, through the game's rect; the
+	//    scissor clips them where the old 1024 x 1024 beam canvas ended.
+	g_gameFbo->Begin();
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-	static const aae::math::mat4 s_proj = aae::math::ortho(0.0f, (float)VEC_FBO_SIZE, (float)VEC_FBO_SIZE, 0.0f);
-	beam_draw_all(s_proj, false);
-	g_vecFbo->End(0);
-
-	// 2. The vector texture onto the 4:3 frame at the game's rect. Canvas
-	//    units are 1024 x 1024, so the rect is scaled to the frame's pixels;
-	//    the parts outside the frame are clipped.
-	g_gameFbo->Begin();
-	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	const GameRect& r = g_gameRect[current_game_index()];
-	const float sx = (float)GAME_FBO_W / 1024.0f;
-	const float sy = (float)GAME_FBO_H / 1024.0f;
-	g_screenQuad.Render(g_vecFbo->GetTexture(0),
-		(int)(r.left * sx), (int)(r.bottom * sy),
-		(int)((r.right - r.left) * sx), (int)((r.top - r.bottom) * sy));
+	const PicBeamView v = pic_beam_view(r.left, r.right, r.bottom, r.top, g_gameFboW, g_gameFboH);
+	const aae::math::mat4 proj = aae::math::ortho(v.left, v.right, v.bottom, v.top);
+	glEnable(GL_SCISSOR_TEST);
+	glScissor(v.sx, v.sy, v.sw, v.sh);
+	beam_draw_all(proj, false);
+	glDisable(GL_SCISSOR_TEST);
 	// Colour gel over the whole picture (Settings > Overlay), before the CRT
 	// pass so its glow and afterglow take the gel's colour.
-	art_draw_overlay(0, 0, GAME_FBO_W, GAME_FBO_H);
+	art_draw_overlay(0, 0, g_gameFboW, g_gameFboH);
 	g_gameFbo->End(0);    // back to the window's backbuffer
 
 	// Fresh mips: the CRT pass's halation reads them, and the plain blit
@@ -288,15 +310,8 @@ static void present_game_frame(double elapsedSeconds)
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT);
 
-	int vx = 0, vy = 0, vw = cw, vh = ch;
-	if (win_get_keep_aspect())
-	{
-		const float aspect = (float)GAME_FBO_W / (float)GAME_FBO_H;
-		vh = (int)(cw / aspect);
-		if (vh > ch) { vh = ch; vw = (int)(ch * aspect); }
-		vx = (cw - vw) / 2;
-		vy = (ch - vh) / 2;
-	}
+	int vx, vy, vw, vh;
+	pic_viewport(cw, ch, win_get_keep_aspect(), &vx, &vy, &vw, &vh);
 	// Backdrop (Settings > Artwork) behind the picture; the picture is then
 	// added on top of it, as on the cabinet's half-silvered mirror.
 	const bool backdrop = art_backdrop_active();
@@ -305,7 +320,7 @@ static void present_game_frame(double elapsedSeconds)
 
 	// CRT monitor pass (Settings > CRT Effects), else the plain blit.
 	const GLuint frameTex = g_gameFbo->GetTexture(0);
-	if (!crt_present(frameTex, GAME_FBO_W, GAME_FBO_H, elapsedSeconds, vx, vy, vw, vh, backdrop))
+	if (!crt_present(frameTex, g_gameFboW, g_gameFboH, elapsedSeconds, vx, vy, vw, vh, backdrop))
 	{
 		if (backdrop) art_draw_additive(frameTex, vx, vy, vw, vh);
 		else g_screenQuad.Render(frameTex, vx, vy, vw, vh);
@@ -321,6 +336,9 @@ void emu_redraw()
 {
 	if (!g_emuReady) return;
 	if (g_vulkan) { vkr_redraw(vk_frame(0.0)); return; }
+	// A new window size or Render Resolution rebuilds the frame: the beams
+	// (kept until the game's next frame) are drawn into it again.
+	if (ensure_game_fbo()) render_game_to_fbo();
 	present_game_frame(0.0);
 	GLSwapBuffers();
 }
@@ -466,19 +484,17 @@ void emu_init()
 	{
 		beam_init();
 
-		g_vecFbo = new multifbo(VEC_FBO_SIZE, VEC_FBO_SIZE, 1, 0, fboFilter::Linear);
-		g_gameFbo = new multifbo(GAME_FBO_W, GAME_FBO_H, 1, 0, fboFilter::Trilinear);
-		multifbo* fbos[2] = { g_vecFbo, g_gameFbo };
-		for (multifbo* f : fbos)
+		// Made at the reference size; the first frame sizes it for the window.
+		g_gameFboW = PIC_REF_W;
+		g_gameFboH = PIC_REF_H;
+		g_gameFbo = new multifbo(g_gameFboW, g_gameFboH, 1, 0, fboFilter::Trilinear);
+		g_gameFbo->BindFBOOnly();
+		const bool fboOk = (g_gameFbo->CheckFBOStatus() == GL_FRAMEBUFFER_COMPLETE);
+		glBindFramebuffer(GL_FRAMEBUFFER, 0);
+		if (!fboOk)
 		{
-			f->BindFBOOnly();
-			const bool fboOk = (f->CheckFBOStatus() == GL_FRAMEBUFFER_COMPLETE);
-			glBindFramebuffer(GL_FRAMEBUFFER, 0);
-			if (!fboOk)
-			{
-				LOG_ERROR("emu_init: a game framebuffer is incomplete");
-				ok = false;
-			}
+			LOG_ERROR("emu_init: the game framebuffer is incomplete");
+			ok = false;
 		}
 		if (!g_screenQuad.Init())
 		{
@@ -530,8 +546,6 @@ void emu_end()
 	g_screenQuad.Shutdown();
 	delete g_gameFbo;
 	g_gameFbo = nullptr;
-	delete g_vecFbo;
-	g_vecFbo = nullptr;
 	beam_shutdown();
 	vkr_shutdown();   // no-op under OpenGL
 	FrameLimiter::Shutdown();
