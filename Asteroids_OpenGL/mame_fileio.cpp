@@ -50,7 +50,7 @@
 
 #include <stdio.h>
 #include <stdlib.h>
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "sys_log.h"
 #include "config.h"
 #include "mame_fileio.h"

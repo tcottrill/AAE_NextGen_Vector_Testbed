@@ -25,7 +25,7 @@
 #include "solarq.h"
 #include "asteroid.h"
 #include "inptport.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "cpu_control.h"
 #include "timer.h"
 #include "rom_loader.h"
@@ -280,9 +280,9 @@ int init_solarq()
 	LOG_INFO("Starting Solar Quest init");
 
 	Machine->gamedrv = drivers[0];
-	Machine->drv = (Machine->gamedrv) ? Machine->gamedrv->drv : nullptr;
+	Machine->drv = Machine->gamedrv;
 	Machine->gamedrv->name = "solarq";
-	Machine->gamedrv->description = "Solar Quest";
+	Machine->gamedrv->desc = "Solar Quest";
 	Machine->name = Machine->gamedrv->name;
 	Machine->input_ports = input_ports_solarq;
 

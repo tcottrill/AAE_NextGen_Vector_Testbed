@@ -7,7 +7,7 @@
 #include "inptport.h"
 #include "asteroid.h"
 #include "sys_log.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "raster.h"
 #include "namco.h"
 #include "timer.h"
@@ -1244,9 +1244,9 @@ int init_asteroid(int game)
 
 	// Set Game driver pointers
 	Machine->gamedrv = drivers[0];
-	Machine->drv = (Machine->gamedrv) ? Machine->gamedrv->drv : nullptr;
+	Machine->drv = Machine->gamedrv;
 	Machine->gamedrv->name = deluxe ? "astdelux" : "asteroid";
-	Machine->gamedrv->description = deluxe ? "Asteroids Deluxe" : "Asteroids";
+	Machine->gamedrv->desc = deluxe ? "Asteroids Deluxe" : "Asteroids";
 	Machine->name = Machine->gamedrv->name;
 	Machine->input_ports = deluxe ? input_ports_astdelux : input_ports_asteroid;
 

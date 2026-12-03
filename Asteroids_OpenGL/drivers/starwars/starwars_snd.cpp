@@ -9,7 +9,7 @@
 #include "starwars_snd.h"
 #include "riot6532.h"
 #include "cpu_control.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "timer.h"
 #include "sys_log.h"
 #include "pokey_lite.h"

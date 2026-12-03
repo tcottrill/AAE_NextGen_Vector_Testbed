@@ -1,5 +1,5 @@
 #include "raster.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include <cstring>
 
 // -----------------------------------------------------------------------------

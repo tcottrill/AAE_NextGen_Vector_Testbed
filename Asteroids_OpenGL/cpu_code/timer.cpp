@@ -11,7 +11,7 @@
 // SOME CODE BELOW IS FROM MAME and COPYRIGHT the MAME TEAM.
 //==========================================================================
 
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "timer.h"
 #include "sys_log.h"
 

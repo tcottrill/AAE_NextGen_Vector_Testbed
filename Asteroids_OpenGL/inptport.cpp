@@ -10,7 +10,7 @@ TODO:	remove the 1 analog device per port limitation
 
 ***************************************************************************/
 
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "sys_log.h"
 #include <math.h>
 #include <string.h> 

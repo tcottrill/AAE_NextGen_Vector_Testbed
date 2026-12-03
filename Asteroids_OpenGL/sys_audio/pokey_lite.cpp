@@ -7,7 +7,7 @@
 #include "c012294.h"
 #include "pokey_timebase.h"
 #include "mixer.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "cpu_control.h"
 #include "sys_log.h"
 #include "timer.h"

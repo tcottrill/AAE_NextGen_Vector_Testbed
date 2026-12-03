@@ -26,7 +26,7 @@
 #include "starwars_snd.h"
 #include "asteroid.h"
 #include "inptport.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "cpu_control.h"
 #include "timer.h"
 #include "rom_loader.h"
@@ -1003,9 +1003,9 @@ int init_starwars()
 	LOG_INFO("Starting Star Wars init");
 
 	Machine->gamedrv = drivers[0];
-	Machine->drv = (Machine->gamedrv) ? Machine->gamedrv->drv : nullptr;
+	Machine->drv = Machine->gamedrv;
 	Machine->gamedrv->name = "starwars";
-	Machine->gamedrv->description = "Star Wars";
+	Machine->gamedrv->desc = "Star Wars";
 	Machine->name = Machine->gamedrv->name;
 	Machine->input_ports = input_ports_starwars;
 

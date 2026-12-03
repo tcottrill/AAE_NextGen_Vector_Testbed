@@ -33,7 +33,7 @@ For more information, please refer to <http://unlicense.org/>
 
 #include <vector>
 #include <cstdint>
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "colordefs.h"
 #include "MathUtils.h"
 

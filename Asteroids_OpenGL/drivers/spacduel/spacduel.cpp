@@ -20,7 +20,7 @@
 #include "spacduel.h"
 #include "asteroid.h"
 #include "inptport.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "cpu_control.h"
 #include "timer.h"
 #include "rom_loader.h"
@@ -465,9 +465,9 @@ int init_spacduel()
 	LOG_INFO("Starting Space Duel init");
 
 	Machine->gamedrv = drivers[0];
-	Machine->drv = (Machine->gamedrv) ? Machine->gamedrv->drv : nullptr;
+	Machine->drv = Machine->gamedrv;
 	Machine->gamedrv->name = "spacduel";
-	Machine->gamedrv->description = "Space Duel";
+	Machine->gamedrv->desc = "Space Duel";
 	Machine->name = Machine->gamedrv->name;
 	Machine->input_ports = input_ports_spacduel;
 

@@ -1,6 +1,6 @@
 #include "cpu_control.h"
 #include "sys_log.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "timer.h"
 
 extern void video_update(int dummy);

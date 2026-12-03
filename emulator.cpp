@@ -20,7 +20,7 @@
 #include "config.h"
 #include "asteroid.h"
 #include "cpu_control.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "inptport.h"
 #include "input_intf.h"
 #include "colordefs.h"

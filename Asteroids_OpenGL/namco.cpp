@@ -52,7 +52,7 @@
 // -----------------------------------------------------------------------------
 //#define NOMINMAX
 #include "namco.h"
-#include "mame_driver.h"   // Machine, memory_region, cpu_scale_by_cycles, etc.
+#include "aae_mame_driver.h"   // Machine, memory_region, cpu_scale_by_cycles, etc.
 #include "mixer.h"
 #include "framework.h"         // config.samplerate
 #include "wav_resample.h"      // linear_interpolation_16 / cubic_interpolation_16

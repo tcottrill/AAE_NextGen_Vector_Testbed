@@ -20,9 +20,6 @@ void setup_config(void)
     config.audio_samplerate = get_config_int("main", "samplerate", 44100);
     if (config.audio_samplerate < 8000) config.audio_samplerate = 44100;
 
-    // Keep the legacy MAME-like option in sync so code that reads options.samplerate
-    // continues to work.
-    options.samplerate = config.audio_samplerate;
     if (Machine) Machine->sample_rate = config.audio_samplerate;
     LOG_INFO("Audio samplerate %d", config.audio_samplerate);
 

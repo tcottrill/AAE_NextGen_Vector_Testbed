@@ -58,7 +58,7 @@
 #include <cstdint>   // int16_t, for sign-extending the k-tables (see below)
 #include "sys_log.h"
 #include "tms5220.h"
-#include "mame_driver.h"
+#include "aae_mame_driver.h"
 #include "mixer.h"
 #include "cpu_control.h"
 
