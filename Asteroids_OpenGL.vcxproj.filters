@@ -126,6 +126,9 @@
     <ClInclude Include="Asteroids_OpenGL\sys_general\iniFile.h">
       <Filter>Source Files\sys_general</Filter>
     </ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\sys_general\monitor_select.h">
+      <Filter>Source Files\sys_general</Filter>
+    </ClInclude>
     <ClInclude Include="Asteroids_OpenGL\sys_general\MathUtils.h">
       <Filter>Source Files\sys_general</Filter>
     </ClInclude>
@@ -310,6 +313,9 @@
       <Filter>Source Files\sys_general</Filter>
     </ClCompile>
     <ClCompile Include="Asteroids_OpenGL\sys_general\iniFile.cpp">
+      <Filter>Source Files\sys_general</Filter>
+    </ClCompile>
+    <ClCompile Include="Asteroids_OpenGL\sys_general\monitor_select.cpp">
       <Filter>Source Files\sys_general</Filter>
     </ClCompile>
     <ClCompile Include="Asteroids_OpenGL\sys_input\rawinput.cpp">

@@ -163,6 +163,7 @@
     <ClInclude Include="Asteroids_OpenGL\sys_audio\XAudio2Stream.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_general\FrameLimiter.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_general\iniFile.h" />
+    <ClInclude Include="Asteroids_OpenGL\sys_general\monitor_select.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_general\MathUtils.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_general\miniz.h" />
     <ClInclude Include="Asteroids_OpenGL\sys_general\path_helper.h" />
@@ -251,6 +252,7 @@
     <ClCompile Include="Asteroids_OpenGL\sys_audio\wav_sweep.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_audio\XAudio2Stream.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_general\iniFile.cpp" />
+    <ClCompile Include="Asteroids_OpenGL\sys_general\monitor_select.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_general\miniz.c" />
     <ClCompile Include="Asteroids_OpenGL\sys_general\path_helper.cpp" />
     <ClCompile Include="Asteroids_OpenGL\sys_general\sys_fileio.cpp" />

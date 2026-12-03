@@ -15,6 +15,7 @@
 #include "crt_dialog.h"
 #include "artwork.h"
 #include "vk_renderer.h"
+#include "monitor_select.h"
 
 // To remove those stupid rounded corners in Windows 11
 #include <dwmapi.h>
@@ -295,6 +296,55 @@ static void LoadRendererSetting()
 	SetTimer(g_hWnd, kHdrTimer, 1000, NULL);
 }
 
+// Settings > Fullscreen (Alt+Enter): a borderless window over the whole
+// monitor the window is on, with the menu bar taken off. Stored in game.ini
+// [main] fullscreen and applied at startup. Alt+Enter goes back to the window
+// at the size and place it had.
+static void RefreshClientSizeFromWindow(HWND hwnd);
+
+static const DWORD kWindowedStyle =WS_OVERLAPPEDWINDOW | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+static const DWORD kFullscreenStyle = WS_POPUP | WS_CLIPSIBLINGS | WS_CLIPCHILDREN;
+static bool g_fullscreen = false;
+static WINDOWPLACEMENT g_windowedPlacement{ sizeof(WINDOWPLACEMENT) };
+static HMENU g_savedMenu = NULL;   // the menu bar while it is off in fullscreen
+
+static void FitToMonitor(HWND hWnd)
+{
+	const RECT r = monsel::FromWindow(hWnd).monitorRect;
+	SetWindowPos(hWnd, HWND_TOP, r.left, r.top, r.right - r.left, r.bottom - r.top,
+		SWP_FRAMECHANGED | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
+}
+
+static void SetFullscreen(HWND hWnd, bool on)
+{
+	if (on == g_fullscreen) return;
+	g_fullscreen = on;
+	if (on) {
+		g_windowedPlacement.length = sizeof(g_windowedPlacement);
+		GetWindowPlacement(hWnd, &g_windowedPlacement);
+		g_savedMenu = GetMenu(hWnd);
+		CheckMenuItem(g_savedMenu, IDM_FULLSCREEN, MF_BYCOMMAND | MF_CHECKED);
+		SetMenu(hWnd, NULL);
+		SetWindowLongPtrW(hWnd, GWL_STYLE, kFullscreenStyle | WS_VISIBLE);
+		FitToMonitor(hWnd);
+	}
+	else {
+		SetWindowLongPtrW(hWnd, GWL_STYLE, kWindowedStyle | WS_VISIBLE);
+		SetMenu(hWnd, g_savedMenu);
+		g_savedMenu = NULL;
+		SetWindowPlacement(hWnd, &g_windowedPlacement);
+		SetWindowPos(hWnd, NULL, 0, 0, 0, 0,
+			SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER);
+		CheckMenuItem(GetMenu(hWnd), IDM_FULLSCREEN, MF_BYCOMMAND | MF_UNCHECKED);
+		g_hdrShown = 3;   // the status item is still there; force a text refresh
+		UpdateHdrMenu();
+	}
+	set_config_int("main", "fullscreen", on ? 1 : 0);
+	LOG_INFO("Fullscreen %s", on ? "on" : "off");
+	RefreshClientSizeFromWindow(hWnd);
+	emu_redraw();
+}
+
 static void SelectRenderer(HWND hWnd, RendererKind r)
 {
 	if (r == g_renderer) return;
@@ -406,6 +456,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE hInstance,
 
 	emu_init();
 	LoadRendererSetting();   // game.ini is open once emu_init has run
+	if (get_config_int("main", "fullscreen", 0) != 0)
+		SetFullscreen(g_hWnd, true);
 
 	// -------------------------------------------------------------------------
 	// Main loop (high-performance emulation pump)
@@ -503,16 +555,10 @@ BOOL InitInstance(HINSTANCE hInstance, int nCmdShow)
 	const int winW = (wr.right - wr.left);
 	const int winH = (wr.bottom - wr.top);
 
-	// Work area (excludes taskbar)
-	RECT workArea;
-	SystemParametersInfoW(SPI_GETWORKAREA, 0, &workArea, 0);
-
-	int posX = workArea.left + ((workArea.right - workArea.left) - winW) / 2;
-	int posY = workArea.top + ((workArea.bottom - workArea.top) - winH) / 2;
-
-	// Clamp
-	if (posX < workArea.left) posX = workArea.left;
-	if (posY < workArea.top)  posY = workArea.top;
+	// Centred in the primary monitor's work area (excludes taskbar).
+	const RECT start = monsel::CenterInWorkArea(winW, winH, monsel::Primary());
+	const int posX = start.left;
+	const int posY = start.top;
 
 	HWND hWnd = CreateWindowExW(
 		dwExStyle,
@@ -581,6 +627,10 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 			ToggleHdr(hWnd);
 			return 0;
 
+		case IDM_FULLSCREEN:
+			SetFullscreen(hWnd, !g_fullscreen);
+			return 0;
+
 		case IDM_KEEP_ASPECT:
 			g_keepAspect = !g_keepAspect;
 			set_config_int("main", "keep_aspect", g_keepAspect ? 1 : 0);
@@ -640,8 +690,36 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 		return 0;
 
 	case WM_DESTROY:
+		if (g_savedMenu) { DestroyMenu(g_savedMenu); g_savedMenu = NULL; }   // detached in fullscreen
 		PostQuitMessage(0);
 		return 0;
+
+	case WM_DISPLAYCHANGE:
+		// A monitor was added, removed or changed mode: keep the picture on a
+		// monitor that is still there.
+		if (g_fullscreen)
+			FitToMonitor(hWnd);
+		else {
+			RECT wr;
+			GetWindowRect(hWnd, &wr);
+			if (!monsel::IsRectVisible(wr)) {
+				const RECT c = monsel::CenterInWorkArea(wr.right - wr.left, wr.bottom - wr.top, monsel::Primary());
+				SetWindowPos(hWnd, NULL, c.left, c.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+			}
+		}
+		return DefWindowProcW(hWnd, message, wParam, lParam);
+
+	case WM_SYSKEYDOWN:
+		// Alt+Enter: fullscreen on/off (bit 29 = Alt held, bit 30 = key repeat).
+		if (wParam == VK_RETURN && (lParam & (1 << 29)) && !(lParam & (1 << 30))) {
+			SetFullscreen(hWnd, !g_fullscreen);
+			return 0;
+		}
+		return DefWindowProcW(hWnd, message, wParam, lParam);
+
+	case WM_SYSCHAR:
+		if (wParam == VK_RETURN) return 0;   // no beep for Alt+Enter
+		return DefWindowProcW(hWnd, message, wParam, lParam);
 
 	case WM_ACTIVATEAPP:
 		g_active = (wParam != 0);
