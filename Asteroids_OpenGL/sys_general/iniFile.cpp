@@ -132,6 +132,26 @@ void SetIniFile(const char* szFileName) {
     LoadIniFile();
 }
 
+const char* GetIniFile() {
+    return m_szFileName;
+}
+
+std::vector<std::string> get_config_sections() {
+    std::vector<std::string> out;
+    for (const auto& sec : ini_data)
+        if (!sec.first.empty()) out.push_back(sec.first);
+    return out;
+}
+
+std::vector<std::pair<std::string, std::string>> get_config_section(const std::string& section) {
+    std::vector<std::pair<std::string, std::string>> out;
+    auto it = ini_data.find(section);
+    if (it != ini_data.end())
+        for (const auto& entry : it->second)
+            if (!entry.is_comment && !entry.key.empty()) out.emplace_back(entry.key, entry.value);
+    return out;
+}
+
 std::string get_value(const char* section, const char* key, const char* defval) {
     auto it = ini_data.find(section);
     if (it != ini_data.end()) {

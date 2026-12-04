@@ -10,7 +10,6 @@
 #include "sys_log.h"
 #include <vector>
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
 #include <cstddef>
 #include <unordered_map>
@@ -80,7 +79,7 @@ layout(location=2) in float inHalf;
 layout(location=3) in vec4  inColor;
 uniform mat4  uProj;
 uniform float uAA;
-uniform vec2  uPxPerUnit;   // target pixels per canvas unit (x, y)
+uniform float uPad;   // area coverage: room for the pixel filter (0 when off)
 out vec2  vLocal;
 out float vLen;
 out float vHalf;
@@ -91,23 +90,14 @@ void main() {
     float len = length(d);
     vec2  dir = (len > 0.0001) ? d/len : vec2(1.0,0.0);
     vec2  nrm = vec2(-dir.y, dir.x);
-    // Thin-line correction: the drawn width never goes below 1 px; a
-    // narrower line is drawn 1 px wide and dimmed by the same ratio, so it
-    // carries the same light and stays steady instead of breaking up.
-    float pxPerUnit = length(nrm * uPxPerUnit);
-    float hw   = inHalf;
-    float dim  = 1.0;
-    if (pxPerUnit > 0.0 && 2.0 * inHalf * pxPerUnit < 1.0) {
-        dim  = 2.0 * inHalf * pxPerUnit;
-        hw   = 0.5 / pxPerUnit;
-    }
     vec2  q   = kQuad[gl_VertexID];
-    float along = q.x * (len + 2.0*uAA) - uAA;
-    float perp  = q.y * (hw + uAA);
+    float m   = uAA + uPad;
+    float along = q.x * (len + 2.0*m) - m;
+    float perp  = q.y * (inHalf + m);
     vec2  pos   = inP0 + dir*along + nrm*perp;
     gl_Position = uProj * vec4(pos, 0.0, 1.0);
     vLocal = vec2(along, perp);
-    vLen = len; vHalf = hw; vColor = vec4(inColor.rgb, inColor.a * dim);
+    vLen = len; vHalf = inHalf; vColor = inColor;
 }
 )GLSL";
 
@@ -118,11 +108,31 @@ in float vLen;
 in float vHalf;
 in vec4  vColor;
 uniform float uAA;
+uniform float uAreaCov;
 out vec4 frag;
+// Area coverage (also in fsJoin and shaders/vk/beam_common.glsl): the edge
+// ramp R(x) = clamp(x/aa + 0.5, 0, 1) averaged over a pixel footprint w,
+// from R's antiderivative aa * rampInt(x/aa + 0.5).
+float rampInt(float t) { float c = clamp(t, 0.0, 1.0); return 0.5*c*c + max(t - 1.0, 0.0); }
+float boxRamp(float x, float w, float aa) {
+    float h = 0.5*w;
+    return aa * (rampInt((x + h)/aa + 0.5) - rampInt((x - h)/aa + 0.5)) / w;
+}
 void main() {
-    float covPerp = clamp((vHalf - abs(vLocal.y))/uAA + 0.5, 0.0, 1.0);
-    float covEnd0 = clamp((vLocal.x)/uAA + 0.5, 0.0, 1.0);
-    float covEnd1 = clamp((vLen - vLocal.x)/uAA + 0.5, 0.0, 1.0);
+    // Pixel footprint along the line's normal and its length (canvas units).
+    // Taken before any discard so the derivatives are defined.
+    float wy = max(length(vec2(dFdx(vLocal.y), dFdy(vLocal.y))), 1e-4);
+    float wx = max(length(vec2(dFdx(vLocal.x), dFdy(vLocal.x))), 1e-4);
+    float covPerp, covEnd0, covEnd1;
+    if (uAreaCov > 0.5) {
+        covPerp = clamp(boxRamp(vHalf + vLocal.y, wy, uAA) + boxRamp(vHalf - vLocal.y, wy, uAA) - 1.0, 0.0, 1.0);
+        covEnd0 = boxRamp(vLocal.x, wx, uAA);
+        covEnd1 = boxRamp(vLen - vLocal.x, wx, uAA);
+    } else {
+        covPerp = clamp((vHalf - abs(vLocal.y))/uAA + 0.5, 0.0, 1.0);
+        covEnd0 = clamp((vLocal.x)/uAA + 0.5, 0.0, 1.0);
+        covEnd1 = clamp((vLen - vLocal.x)/uAA + 0.5, 0.0, 1.0);
+    }
     float cov = covPerp * covEnd0 * covEnd1;
     if (cov <= 0.0) discard;
     frag = vec4(vColor.rgb, vColor.a * cov);
@@ -136,25 +146,17 @@ layout(location=1) in float inHalf;
 layout(location=2) in vec4  inColor;
 uniform mat4  uProj;
 uniform float uAA;
-uniform vec2  uPxPerUnit;   // target pixels per canvas unit (x, y)
+uniform float uPad;   // area coverage: room for the pixel filter (0 when off)
 out vec2  vLocal;
 out float vRad;
 out vec4  vColor;
 const vec2 kQuad[4] = vec2[](vec2(-1,-1), vec2(1,-1), vec2(-1,1), vec2(1,1));
 void main() {
-    // Thin-line correction, as the lines: at least 1 px across, dimmed by
-    // the same ratio (on the narrower axis of an anisotropic projection).
-    float pxPerUnit = min(uPxPerUnit.x, uPxPerUnit.y);
     float r = inHalf;
-    float dim = 1.0;
-    if (pxPerUnit > 0.0 && 2.0 * inHalf * pxPerUnit < 1.0) {
-        dim = 2.0 * inHalf * pxPerUnit;
-        r   = 0.5 / pxPerUnit;
-    }
     vec2 q = kQuad[gl_VertexID];
-    vec2 ext = q * (r + uAA);
+    vec2 ext = q * (r + uAA + uPad);
     gl_Position = uProj * vec4(inCenter + ext, 0.0, 1.0);
-    vLocal = ext; vRad = r; vColor = vec4(inColor.rgb, inColor.a * dim);
+    vLocal = ext; vRad = r; vColor = inColor;
 }
 )GLSL";
 
@@ -165,13 +167,23 @@ in float vRad;
 in vec4  vColor;
 uniform float uAA;
 uniform float uPremult;
+uniform float uAreaCov;
 out vec4 frag;
+// Area coverage: see fsLine.
+float rampInt(float t) { float c = clamp(t, 0.0, 1.0); return 0.5*c*c + max(t - 1.0, 0.0); }
+float boxRamp(float x, float w, float aa) {
+    float h = 0.5*w;
+    return aa * (rampInt((x + h)/aa + 0.5) - rampInt((x - h)/aa + 0.5)) / w;
+}
 void main() {
-    float cov = clamp((vRad - length(vLocal))/uAA + 0.5, 0.0, 1.0);
+    float d = length(vLocal);
+    float wr = max(length(vec2(dFdx(d), dFdy(d))), 1e-4);   // pixel footprint along the radius
+    float cov = (uAreaCov > 0.5)
+        ? boxRamp(vRad - d, wr, uAA)
+        : clamp((vRad - d)/uAA + 0.5, 0.0, 1.0);
     if (cov <= 0.0) discard;
-    // vColor.a is 1 except where the thin-line correction dims the join.
     if (uPremult > 0.5)
-        frag = vec4(vColor.rgb * cov * vColor.a, cov * vColor.a);
+        frag = vec4(vColor.rgb * cov, cov);
     else
         frag = vec4(vColor.rgb, vColor.a * cov);
 }
@@ -348,6 +360,16 @@ float beam_aa()
     return (beam_cfg.line_smoothing > 0.0001f) ? beam_cfg.line_smoothing : 0.0001f;
 }
 
+static bool g_areaCoverage = true;
+void beam_set_area_coverage(bool on) { g_areaCoverage = on; }
+bool beam_get_area_coverage() { return g_areaCoverage; }
+
+float beam_area_pad(float unitsPerPxX, float unitsPerPxY)
+{
+    if (!g_areaCoverage) return 0.0f;
+    return (std::max)(fabsf(unitsPerPxX), fabsf(unitsPerPxY));
+}
+
 const std::vector<BeamLine>& beam_lines() { return g_lines; }
 const std::vector<BeamJoin>& beam_joins() { return g_joins; }
 const std::vector<BeamShot>& beam_shots() { return g_shots; }
@@ -391,17 +413,22 @@ void beam_draw_all(const mat4& proj, bool additive)
     }
 
     const float* P = value_ptr(proj);
-    // Pixels per canvas unit on the bound target, for the thin-line correction.
-    GLint vp[4] = { 0, 0, 0, 0 };
+
+    // Area coverage: canvas units per frame pixel, from the projection's
+    // scale (2 / canvas range) and the viewport.
+    GLint vp[4] = { 0, 0, 1, 1 };
     glGetIntegerv(GL_VIEWPORT, vp);
-    const float pxX = std::fabs(P[0]) * 0.5f * (float)vp[2];
-    const float pxY = std::fabs(P[5]) * 0.5f * (float)vp[3];
+    const float uArea = beam_get_area_coverage() ? 1.0f : 0.0f;
+    const float uPad = beam_area_pad(
+        (P[0] != 0.0f && vp[2] > 0) ? 2.0f / (P[0] * vp[2]) : 0.0f,
+        (P[5] != 0.0f && vp[3] > 0) ? 2.0f / (P[5] * vp[3]) : 0.0f);
 
     if (!g_lines.empty()) {
         glUseProgram(progLine);
         glUniformMatrix4fv(glGetUniformLocation(progLine, "uProj"), 1, GL_FALSE, P);
         glUniform1f(glGetUniformLocation(progLine, "uAA"), uAA);
-        glUniform2f(glGetUniformLocation(progLine, "uPxPerUnit"), pxX, pxY);
+        glUniform1f(glGetUniformLocation(progLine, "uPad"), uPad);
+        glUniform1f(glGetUniformLocation(progLine, "uAreaCov"), uArea);
         glBindBuffer(GL_ARRAY_BUFFER, vboLine);
         glBufferData(GL_ARRAY_BUFFER, g_lines.size() * sizeof(BeamLine), g_lines.data(), GL_STREAM_DRAW);
         glBindVertexArray(vaoLine);
@@ -412,7 +439,8 @@ void beam_draw_all(const mat4& proj, bool additive)
         glUseProgram(progJoin);
         glUniformMatrix4fv(glGetUniformLocation(progJoin, "uProj"), 1, GL_FALSE, P);
         glUniform1f(glGetUniformLocation(progJoin, "uAA"), uAA);
-        glUniform2f(glGetUniformLocation(progJoin, "uPxPerUnit"), pxX, pxY);
+        glUniform1f(glGetUniformLocation(progJoin, "uPad"), uPad);
+        glUniform1f(glGetUniformLocation(progJoin, "uAreaCov"), uArea);
         glUniform1f(glGetUniformLocation(progJoin, "uPremult"), additive ? 1.0f : 0.0f);
         if (additive) glBlendEquation(GL_MAX);
         glBindBuffer(GL_ARRAY_BUFFER, vboJoin);

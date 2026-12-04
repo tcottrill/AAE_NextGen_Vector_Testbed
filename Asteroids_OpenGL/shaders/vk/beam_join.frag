@@ -7,11 +7,14 @@ layout(location=1) in float vRad;
 layout(location=2) in vec4  vColor;
 layout(location=0) out vec4 frag;
 void main() {
-    float cov = clamp((vRad - length(vLocal))/pc.uAA + 0.5, 0.0, 1.0);
+    float d  = length(vLocal);
+    float wr = max(length(vec2(dFdx(d), dFdy(d))), 1e-4);   // pixel footprint along the radius
+    float cov = (pc.uAreaCov > 0.5)
+        ? boxRamp(vRad - d, wr, pc.uAA)
+        : clamp((vRad - d)/pc.uAA + 0.5, 0.0, 1.0);
     if (cov <= 0.0) discard;
-    // vColor.a is 1 except where the thin-line correction dims the join.
     if (pc.uPremult > 0.5)
-        frag = vec4(vColor.rgb * cov * vColor.a, cov * vColor.a);
+        frag = vec4(vColor.rgb * cov, cov);
     else
         frag = vec4(vColor.rgb, vColor.a * cov);
 }

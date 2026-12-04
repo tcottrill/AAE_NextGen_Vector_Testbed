@@ -32,8 +32,15 @@
 #define INI_H
 
 #include <string>
+#include <utility>
+#include <vector>
 
 void SetIniFile(const char* szFileName);
+// The file SetIniFile last opened (to switch back to it after a brief switch).
+const char* GetIniFile();
+// The open file's section names, and one section's key/value pairs.
+std::vector<std::string> get_config_sections();
+std::vector<std::pair<std::string, std::string>> get_config_section(const std::string& section);
 
 int   get_config_int(const char* szSection, const char* szKey, int iDefaultValue);
 float get_config_float(const char* szSection, const char* szKey, float fltDefaultValue);

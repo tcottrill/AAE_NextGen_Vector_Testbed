@@ -16,6 +16,7 @@
 #include "artwork.h"
 #include "vk_renderer.h"
 #include "monitor_select.h"
+#include "vector_draw.h"
 
 // To remove those stupid rounded corners in Windows 11
 #include <dwmapi.h>
@@ -275,6 +276,14 @@ static void SelectResolution(bool native)
 	emu_redraw();   // rebuilds the frame at the new size and redraws the beams
 }
 
+// Settings > Area-Coverage Line Edges (vector_draw.h). Stored in game.ini
+// [main] line_area_coverage (1 = on, 0 = the old centre-sampled edges).
+static void UpdateAreaCoverageMenu()
+{
+	HMENU menu = GetMenu(g_hWnd);
+	if (menu) CheckMenuItem(menu, IDM_AREA_COVERAGE, MF_BYCOMMAND | (beam_get_area_coverage() ? MF_CHECKED : MF_UNCHECKED));
+}
+
 // Settings > Artwork (Backdrop) / Overlay / Textured Shots (artwork.h).
 static void UpdateArtMenu()
 {
@@ -316,6 +325,8 @@ static void LoadRendererSetting()
 	UpdateAspectMenu();
 	g_renderNative = get_config_int("main", "render_res", 0) != 1024;
 	UpdateResolutionMenu();
+	beam_set_area_coverage(get_config_int("main", "line_area_coverage", 1) != 0);
+	UpdateAreaCoverageMenu();
 	UpdateGameMenu();
 	UpdateArtMenu();
 
@@ -690,6 +701,13 @@ LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 
 		case IDM_RES_1024:
 			SelectResolution(false);
+			return 0;
+
+		case IDM_AREA_COVERAGE:
+			beam_set_area_coverage(!beam_get_area_coverage());
+			set_config_int("main", "line_area_coverage", beam_get_area_coverage() ? 1 : 0);
+			UpdateAreaCoverageMenu();
+			emu_redraw();
 			return 0;
 
 		case IDM_GAME_ASTEROID:

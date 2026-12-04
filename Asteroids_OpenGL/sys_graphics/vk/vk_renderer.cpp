@@ -102,7 +102,7 @@ struct ShaderSet { VkShaderModule vs = VK_NULL_HANDLE, fs = VK_NULL_HANDLE; };
 struct BeamPC {
 	float proj[16];
 	float aa, premult, corePower, bloomPower, bloomIntensity, overdrive, fadeInner, fadeOuter;
-	float pxPerUnitX, pxPerUnitY;   // thin-line correction (beam_common.glsl uPxPerUnit)
+	float areaCov, pad;   // area-coverage line edges (vector_draw.h)
 };
 struct TintPC { float r, g, b, a; };
 struct CrtPC { float srcW, srcH, blurH, blurV, hal, halR, contrast, bright, persist, tail, bloomAmt; };
@@ -444,8 +444,8 @@ void record_game(VkCommandBuffer cmd, const VkrFrame& f)
 		pc.premult = 0.0f;   // additive = false
 		pc.corePower = 6.0f; pc.bloomPower = 2.5f; pc.bloomIntensity = 0.3f; pc.overdrive = 1.5f;
 		pc.fadeInner = 0.20f; pc.fadeOuter = 1.00f;
-		pc.pxPerUnitX = (float)s_gameW / std::fabs(v.right - v.left);
-		pc.pxPerUnitY = (float)s_gameH / std::fabs(v.bottom - v.top);
+		pc.areaCov = beam_get_area_coverage() ? 1.0f : 0.0f;
+		pc.pad = beam_area_pad((v.right - v.left) / (float)s_gameW, (v.bottom - v.top) / (float)s_gameH);
 		if (!lines.empty()) {
 			bind_pipe(cmd, P_LINE_ALPHA);
 			push(cmd, pc);

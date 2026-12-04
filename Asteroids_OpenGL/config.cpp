@@ -1,6 +1,45 @@
 #include "config.h"
 #include "iniFile.h"
 
+#include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
+
+static const char* kSettingsIni = "assets\\game.ini";
+
+// Until 2026-12 the MAME file code switched the open ini to aae.ini at the
+// first ROM / config load and never switched back, so every setting saved
+// from the menus and the CRT dialog after that went to aae.ini instead of
+// game.ini. Once, move those over: the [crt] / [crt_<game>] sections and the
+// [main] keys the program writes. aae.ini's values are the ones last chosen,
+// so they win; game.ini then records that the move is done.
+static void move_settings_from_aae_ini()
+{
+    if (get_config_int("main", "settings_from_aae_ini", 0) != 0) return;
+
+    static const char* kMainKeys[] = { "game", "renderer", "hdr", "keep_aspect", "fullscreen",
+        "render_res", "artwork", "overlay", "shots_textured" };
+    std::vector<std::pair<std::string, std::pair<std::string, std::string>>> moved;   // section, key, value
+
+    SetIniFile("aae.ini");
+    for (const std::string& sec : get_config_sections()) {
+        const bool crt = (sec == "crt" || sec.rfind("crt_", 0) == 0);
+        if (!crt && sec != "main") continue;
+        for (const auto& kv : get_config_section(sec)) {
+            bool take = crt;
+            for (const char* k : kMainKeys) if (!crt && kv.first == k) take = true;
+            if (take) moved.push_back({ sec, kv });
+        }
+    }
+    SetIniFile(kSettingsIni);
+
+    for (const auto& m : moved)
+        set_config_string(m.first.c_str(), m.second.first.c_str(), m.second.second.c_str());
+    set_config_int("main", "settings_from_aae_ini", 1);
+    LOG_INFO("Settings: moved %d values saved in aae.ini to game.ini", (int)moved.size());
+}
+
 //SETUP CONFIGURATION DATA
 void setup_config(void)
 {
@@ -10,9 +49,10 @@ void setup_config(void)
 
     //LOG_INFO("Loading configuration information for %s",gamename[gamenum]);
     //LOG_INFO("Starting 2");
-    if (doneonce == 0) SetIniFile("assets\\game.ini");
+    if (doneonce == 0) SetIniFile(kSettingsIni);
     else return;
     doneonce = 1;
+    move_settings_from_aae_ini();
 
     //////VIDEO///////////
     config.prescale = get_config_int("main", "prescale", 1);

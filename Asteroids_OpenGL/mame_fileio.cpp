@@ -53,6 +53,7 @@
 #include "aae_mame_driver.h"
 #include "sys_log.h"
 #include "config.h"
+#include <string>
 #include "mame_fileio.h"
 #include "iniFile.h"
 //#include "path_helper.h"
@@ -72,10 +73,21 @@ void* osd_fopen(const char* gamename,
 {
 	char        name[255];
 	FILE* fp = nullptr;
-	const char* dirname = nullptr;
 	int         nchars = -1;              // snprintf result
 
-	SetIniFile("aae.ini");
+	// The hi / cfg folders come from aae.ini [directory]. Read them, then
+	// switch back to the settings file that was open (game.ini): the program
+	// saves its settings to whichever file is open, so leaving aae.ini open
+	// sent every later setting there.
+	auto dir_from_aae_ini = [](const char* key, const char* def) {
+		const std::string previous = GetIniFile();
+		SetIniFile("aae.ini");
+		char* s = get_config_string("directory", key, def);
+		std::string dir = s ? s : def;
+		free(s);
+		if (!previous.empty()) SetIniFile(previous.c_str());
+		return dir;
+	};
 
 	/* -------- build the pathname ---------------------------------- */
 	switch (filetype)
@@ -87,18 +99,15 @@ void* osd_fopen(const char* gamename,
 
 
 	case OSD_FILETYPE_HIGHSCORE:
-		dirname = get_config_string("directory", "hi", "HI");
-		nchars = snprintf(name, sizeof(name), "%s\\%s.hi", dirname, gamename);
+		nchars = snprintf(name, sizeof(name), "%s\\%s.hi", dir_from_aae_ini("hi", "HI").c_str(), gamename);
 		break;
 
 	case OSD_FILETYPE_NVRAM:
-		dirname = get_config_string("directory", "hi", "HI");
-		nchars = snprintf(name, sizeof(name), "%s\\%s.nv", dirname, gamename);
+		nchars = snprintf(name, sizeof(name), "%s\\%s.nv", dir_from_aae_ini("hi", "HI").c_str(), gamename);
 		break;
 
 	case OSD_FILETYPE_CONFIG:
-		dirname = get_config_string("directory", "cfg", "cfg");
-		nchars = snprintf(name, sizeof(name), "%s\\%s.cfg", dirname, gamename);
+		nchars = snprintf(name, sizeof(name), "%s\\%s.cfg", dir_from_aae_ini("cfg", "cfg").c_str(), gamename);
 		LOG_INFO("Trying to open game config file: %s", name);
 		break;
 

@@ -74,4 +74,16 @@ const std::vector<BeamShot>& beam_tex_shots();   // textured shots (shot texture
 // The beam look settings, in the units the shaders take.
 float beam_aa();                                  // line_smoothing, floored at 0.0001
 
+// Area-coverage line edges (Settings > Area-Coverage Line Edges, game.ini
+// [main] line_area_coverage). On: each pixel takes the beam's edge ramp
+// averaged over the pixel's whole area, so a line gives the same light
+// wherever it falls on the pixel grid. Off: the ramp is sampled at the pixel
+// centre only, exactly as before. The shaders get it as uAreaCov (1 or 0).
+void  beam_set_area_coverage(bool on);
+bool  beam_get_area_coverage();
+// How far the beam quads must grow (beam canvas units) so the area filter has
+// room at the edge: one frame pixel, given the canvas units per frame pixel.
+// 0 when area coverage is off, so the quads stay as before.
+float beam_area_pad(float unitsPerPxX, float unitsPerPxY);
+
 #endif // VECTOR_DRAW_H

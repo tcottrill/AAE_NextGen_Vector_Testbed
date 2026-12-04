@@ -16,21 +16,12 @@ void main() {
     float len = length(d);
     vec2  dir = (len > 0.0001) ? d/len : vec2(1.0,0.0);
     vec2  nrm = vec2(-dir.y, dir.x);
-    // Thin-line correction: the drawn width never goes below 1 px; a
-    // narrower line is drawn 1 px wide and dimmed by the same ratio, so it
-    // carries the same light and stays steady instead of breaking up.
-    float pxPerUnit = length(nrm * pc.uPxPerUnit);
-    float hw   = inHalf;
-    float dim  = 1.0;
-    if (pxPerUnit > 0.0 && 2.0 * inHalf * pxPerUnit < 1.0) {
-        dim  = 2.0 * inHalf * pxPerUnit;
-        hw   = 0.5 / pxPerUnit;
-    }
     vec2  q   = kQuad[gl_VertexIndex];
-    float along = q.x * (len + 2.0*pc.uAA) - pc.uAA;
-    float perp  = q.y * (hw + pc.uAA);
+    float m   = pc.uAA + pc.uPad;
+    float along = q.x * (len + 2.0*m) - m;
+    float perp  = q.y * (inHalf + m);
     vec2  pos   = inP0 + dir*along + nrm*perp;
     gl_Position = pc.uProj * vec4(pos, 0.0, 1.0);
     vLocal = vec2(along, perp);
-    vLen = len; vHalf = hw; vColor = vec4(inColor.rgb, inColor.a * dim);
+    vLen = len; vHalf = inHalf; vColor = inColor;
 }
