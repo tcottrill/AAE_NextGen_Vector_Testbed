@@ -404,12 +404,14 @@ void beam_draw_all(const mat4& proj, bool additive)
 
     if (!beam_prepare(additive)) return;
 
+    // The frame's alpha is the shot tag the afterglow pass reads (crt_post.cpp
+    // PHOS_FS_SRC): lines and joins leave it alone, shots add to it.
     glEnable(GL_BLEND);
     if (!additive) {
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
     }
     else {
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ZERO, GL_ONE);
     }
 
     const float* P = value_ptr(proj);
@@ -442,7 +444,7 @@ void beam_draw_all(const mat4& proj, bool additive)
         glUniform1f(glGetUniformLocation(progJoin, "uPad"), uPad);
         glUniform1f(glGetUniformLocation(progJoin, "uAreaCov"), uArea);
         glUniform1f(glGetUniformLocation(progJoin, "uPremult"), additive ? 1.0f : 0.0f);
-        if (additive) glBlendEquation(GL_MAX);
+        if (additive) glBlendEquationSeparate(GL_MAX, GL_FUNC_ADD);
         glBindBuffer(GL_ARRAY_BUFFER, vboJoin);
         glBufferData(GL_ARRAY_BUFFER, g_joins.size() * sizeof(BeamJoin), g_joins.data(), GL_STREAM_DRAW);
         glBindVertexArray(vaoJoin);
@@ -457,7 +459,7 @@ void beam_draw_all(const mat4& proj, bool additive)
         glUniform1f(glGetUniformLocation(progShot, "uBloomPower"), 2.5f);
         glUniform1f(glGetUniformLocation(progShot, "uBloomIntensity"), 0.3f);
         glUniform1f(glGetUniformLocation(progShot, "uOverdrive"), 1.5f);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ONE);   // additive; alpha = shot tag
         glBindBuffer(GL_ARRAY_BUFFER, vboShot);
         glBufferData(GL_ARRAY_BUFFER, g_shots.size() * sizeof(BeamShot), g_shots.data(), GL_STREAM_DRAW);
         glBindVertexArray(vaoShot);
@@ -472,7 +474,7 @@ void beam_draw_all(const mat4& proj, bool additive)
         glUniform1f(glGetUniformLocation(progShotTex, "uFadeOuter"), 1.00f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, g_shotTex);
-        glBlendFunc(GL_SRC_ALPHA, GL_ONE);   // additive
+        glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE, GL_ONE, GL_ONE);   // additive; alpha = shot tag
         glBindBuffer(GL_ARRAY_BUFFER, vboShot);
         glBufferData(GL_ARRAY_BUFFER, g_texShots.size() * sizeof(BeamShot), g_texShots.data(), GL_STREAM_DRAW);
         glBindVertexArray(vaoShot);

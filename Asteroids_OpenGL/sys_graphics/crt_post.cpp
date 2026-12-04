@@ -184,7 +184,8 @@ uniform float uByHue;      // 1 = colour tube: whiteness from the colour, not th
 float max3(vec3 v) { return max(v.r, max(v.g, v.b)); }
 void main(){
     ivec2 p = ivec2(gl_FragCoord.xy);
-    vec3 s = texelFetch(uSrc, p, 0).rgb;
+    vec4 src = texelFetch(uSrc, p, 0);
+    vec3 s = src.rgb;
     // Whiteness. On a colour tube it is how many guns are on (white 1, a
     // two-gun colour 0.67, a single gun 0.33), taken from the colour alone so
     // the soft edge of a line and a thin line that never reaches full level
@@ -195,6 +196,10 @@ void main(){
     float e  = (s.r + s.g + s.b) / 3.0;
     if (uByHue > 0.5) e = mx > 0.0 ? e / mx : 0.0;
     float wNew = pow(smoothstep(uThresh, 1.0, e), uCurve);
+    // Shots are the brightest thing the beam draws: the game frame's alpha
+    // marks them (only shots write it), and the whole dot, soft edge
+    // included, takes the top of the white curve whatever the threshold.
+    wNew = max(wNew, smoothstep(0.0, 0.03, src.a));
     vec3 dep = s * mix(uDim, 1.0, wNew);
     float lit = max3(dep);
     vec4 pf = texelFetch(uPrev, p, 0);

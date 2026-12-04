@@ -242,7 +242,9 @@ void art_draw_overlay(int x, int y, int w, int h)
 	if (!art_overlay_active()) return;
 	glEnable(GL_BLEND);
 	glBlendFunc(GL_DST_COLOR, GL_SRC_COLOR);   // 2 x gel x picture (AAE overlay1)
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_FALSE);   // keep the frame's shot tag (alpha)
 	draw_quad(s_overlay->GetTexID(), x, y, w, h, 1.0f, 1.0f, 1.0f, 1.0f);
+	glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 }
 

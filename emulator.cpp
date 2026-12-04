@@ -275,7 +275,8 @@ static void render_game_to_fbo()
 	// 1. Beams straight into the game frame, through the game's rect; the
 	//    scissor clips them where the old 1024 x 1024 beam canvas ended.
 	g_gameFbo->Begin();
-	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+	// Alpha 0: the frame's alpha is the shot tag (vector_draw.cpp), not opacity.
+	glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
 	glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 	const GameRect& r = g_gameRect[current_game_index()];
 	const PicBeamView v = pic_beam_view(r.left, r.right, r.bottom, r.top, g_gameFboW, g_gameFboH);
@@ -321,7 +322,10 @@ static void present_game_frame(double elapsedSeconds)
 	if (!crt_present(frameTex, g_gameFboW, g_gameFboH, elapsedSeconds, vx, vy, vw, vh, backdrop))
 	{
 		if (backdrop) art_draw_additive(frameTex, vx, vy, vw, vh);
-		else g_screenQuad.Render(frameTex, vx, vy, vw, vh);
+		else {
+			glDisable(GL_BLEND);   // the frame's alpha is the shot tag, not opacity
+			g_screenQuad.Render(frameTex, vx, vy, vw, vh);
+		}
 	}
 
 	glEnable(GL_BLEND);

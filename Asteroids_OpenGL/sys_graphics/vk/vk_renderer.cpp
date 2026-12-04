@@ -80,6 +80,13 @@ enum Blend {
 	BLEND_ONE_ONE,      // ONE, ONE
 	BLEND_GEL,          // DST_COLOR, SRC_COLOR (2 x gel x picture)
 	BLEND_MAX,          // equation MAX
+	// Beams into the game frame. The frame's alpha is the shot tag the
+	// afterglow pass reads (phos.frag): lines and joins leave it alone,
+	// shots add to it, the gel does not write it.
+	BLEND_BEAM_ALPHA,   // colour as BLEND_ALPHA, alpha kept
+	BLEND_BEAM_ADD,     // colour as BLEND_SRCA_ONE, alpha kept
+	BLEND_BEAM_MAX,     // colour as BLEND_MAX, alpha kept
+	BLEND_SHOT,         // colour as BLEND_SRCA_ONE, alpha added
 };
 enum VertexKind { VERT_NONE, VERT_LINE, VERT_POINT };   // BeamLine / BeamJoin+BeamShot
 
@@ -167,16 +174,28 @@ void blend_state(Blend b, VkPipelineColorBlendAttachmentState& a)
 	a.colorBlendOp = a.alphaBlendOp = VK_BLEND_OP_ADD;
 	VkBlendFactor s = VK_BLEND_FACTOR_ONE, d = VK_BLEND_FACTOR_ONE;
 	switch (b) {
+	case BLEND_BEAM_ALPHA:
 	case BLEND_ALPHA:    s = VK_BLEND_FACTOR_SRC_ALPHA; d = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA; break;
+	case BLEND_BEAM_ADD:
+	case BLEND_SHOT:
 	case BLEND_SRCA_ONE: s = VK_BLEND_FACTOR_SRC_ALPHA; d = VK_BLEND_FACTOR_ONE; break;
 	case BLEND_ONE_ONE:  break;
 	case BLEND_GEL:      s = VK_BLEND_FACTOR_DST_COLOR; d = VK_BLEND_FACTOR_SRC_COLOR; break;
+	case BLEND_BEAM_MAX:
 	case BLEND_MAX:      a.colorBlendOp = a.alphaBlendOp = VK_BLEND_OP_MAX; break;
 	default: break;
 	}
 	// glBlendFunc sets the same factors for colour and alpha.
 	a.srcColorBlendFactor = a.srcAlphaBlendFactor = s;
 	a.dstColorBlendFactor = a.dstAlphaBlendFactor = d;
+	// The game frame's alpha (the shot tag) gets its own rule.
+	if (b == BLEND_BEAM_ALPHA || b == BLEND_BEAM_ADD || b == BLEND_BEAM_MAX || b == BLEND_SHOT) {
+		a.alphaBlendOp = VK_BLEND_OP_ADD;
+		a.srcAlphaBlendFactor = (b == BLEND_SHOT) ? VK_BLEND_FACTOR_ONE : VK_BLEND_FACTOR_ZERO;
+		a.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+	}
+	if (b == BLEND_GEL)
+		a.colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT;
 }
 
 VkPipeline make_pipeline(const ShaderSet& sh, VkFormat format, Blend blend, VertexKind vk)
@@ -432,7 +451,8 @@ void record_game(VkCommandBuffer cmd, const VkrFrame& f)
 
 	// 1. Beams straight into the game frame, through the game's rect; the
 	//    scissor clips them where the old 1024 x 1024 beam canvas ended.
-	s_gameRT.Begin(g_vk, cmd, true, 0.0f, 0.0f, 0.0f, 1.0f);
+	// Alpha 0: the frame's alpha is the shot tag, not opacity.
+	s_gameRT.Begin(g_vk, cmd, true, 0.0f, 0.0f, 0.0f, 0.0f);
 	if (any && streamOk) {
 		const PicBeamView v = pic_beam_view(f.rectLeft, f.rectRight, f.rectBottom, f.rectTop, s_gameW, s_gameH);
 		viewport_rt(cmd, 0, 0, s_gameW, s_gameH, s_gameW, s_gameH);
@@ -878,12 +898,12 @@ bool ensure_picture()
 	if (f != s_picFormat) {
 		destroy_picture();
 		struct { PipeId id; ShaderSet* s; Blend b; VertexKind v; } list[] = {
-			{ P_LINE_ALPHA,  &s_shLine,     BLEND_ALPHA,    VERT_LINE },
-			{ P_LINE_ADD,    &s_shLine,     BLEND_SRCA_ONE, VERT_LINE },
-			{ P_JOIN_ALPHA,  &s_shJoin,     BLEND_ALPHA,    VERT_POINT },
-			{ P_JOIN_MAX,    &s_shJoin,     BLEND_MAX,      VERT_POINT },
-			{ P_SHOT,        &s_shShot,     BLEND_SRCA_ONE, VERT_POINT },
-			{ P_SHOT_TEX,    &s_shShotTex,  BLEND_SRCA_ONE, VERT_POINT },
+			{ P_LINE_ALPHA,  &s_shLine,     BLEND_BEAM_ALPHA, VERT_LINE },
+			{ P_LINE_ADD,    &s_shLine,     BLEND_BEAM_ADD,   VERT_LINE },
+			{ P_JOIN_ALPHA,  &s_shJoin,     BLEND_BEAM_ALPHA, VERT_POINT },
+			{ P_JOIN_MAX,    &s_shJoin,     BLEND_BEAM_MAX,   VERT_POINT },
+			{ P_SHOT,        &s_shShot,     BLEND_SHOT,       VERT_POINT },
+			{ P_SHOT_TEX,    &s_shShotTex,  BLEND_SHOT,       VERT_POINT },
 			{ P_OVERLAY,     &s_shQuadTint, BLEND_GEL,      VERT_NONE },
 		};
 		for (auto& e : list) {
