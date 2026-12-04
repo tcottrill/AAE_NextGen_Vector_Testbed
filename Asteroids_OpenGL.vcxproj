@@ -139,10 +139,11 @@
   <ItemGroup>
     <ClCompile Include="Asteroids_OpenGL\aae_mame_driver.cpp" />
     <ClInclude Include="Asteroids_OpenGL\aae_mame_driver.h" />
+    <ClInclude Include="Asteroids_OpenGL\driver_macros.h" />
     <ClCompile Include="Asteroids_OpenGL\mame_fileio.cpp" />
     <ClInclude Include="Asteroids_OpenGL\mame_fileio.h" />
-    <ClCompile Include="Asteroids_OpenGL\rom_loader.cpp" />
-    <ClInclude Include="Asteroids_OpenGL\rom_loader.h" />
+    <ClCompile Include="Asteroids_OpenGL\aae_fileio.cpp" />
+    <ClInclude Include="Asteroids_OpenGL\aae_fileio.h" />
     <ClCompile Include="Asteroids_OpenGL\config.cpp" />
     <ClInclude Include="Asteroids_OpenGL\config.h" />
     <ClCompile Include="Asteroids_OpenGL\raster.cpp" />

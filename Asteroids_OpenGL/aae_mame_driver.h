@@ -13,11 +13,12 @@
 // SOME CODE BELOW IS FROM MAME and COPYRIGHT the MAME TEAM.
 //============================================================================
 //
-// aae_mame_driver.h - the driver description and the running machine, cut
-// down from AAE's aae_mame_driver.h to what this test bed uses. Names follow
-// AAE (AAEDriver, desc); the full AAE driver table (init/run/end pointers,
-// ROM and artwork lists) is not used here: emulator.cpp picks the game, and
-// each game's init fills in the one active AAEDriver at run time.
+// aae_mame_driver.h - the driver description, the game list and the running
+// machine, cut down from AAE's aae_mame_driver.h to what this test bed uses.
+// Each driver file describes its games with an AAEDriver entry
+// (driver_macros.h) and a ROM table (aae_fileio.h); drivers[] lists them in
+// the order of the game enum below. init_game / run_game / end_game start,
+// run and stop the selected game for emulator.cpp.
 
 #ifndef AAE_MAME_DRIVER_H
 #define AAE_MAME_DRIVER_H
@@ -27,6 +28,24 @@
 #include "memory.h"
 
 struct InputPort;
+struct RomModule;
+
+// The games, in the order of drivers[]. The number is what [main] game= in
+// game.ini and Settings > Game store, so new games go at the end.
+enum
+{
+	GAME_ASTEROID = 0,
+	GAME_ASTDELUX,
+	GAME_SPACDUEL,
+	GAME_SOLARQ,
+	GAME_STARWARS,
+	GAME_COUNT
+};
+
+// AAEDriver::video_attributes
+#define	VIDEO_TYPE_VECTOR			0x0001
+#define VECTOR_USES_BW				0x1000	/* black-and-white tube */
+#define VECTOR_USES_COLOR			0x2000	/* colour tube (slot mask) */
 
 #define	ROT0	0
 #define	ROT90	(ORIENTATION_SWAP_XY|ORIENTATION_FLIP_X)	/* rotate clockwise 90 degrees */
@@ -59,13 +78,20 @@ struct MachineCPU
 
 struct AAEDriver
 {
-	const char* name;
-	const char* desc;
+	const char* name;           // short name: ROM zip, game.ini section, input config file
+	const char* desc;           // name shown to the user
+
+	const struct RomModule* rom;
+
+	int  (*init_game)();        // returns 1 on success; the ROMs are already loaded
+	void (*run_game)();         // one 60 Hz frame
+	void (*end_game)();
 
 	struct InputPort* input_ports;
 	MachineCPU cpu[4];          // MAX_CPU (timer.h); checked in aae_mame_driver.cpp
 
 	int fps;
+	int video_attributes;       // VIDEO_TYPE_* | VECTOR_USES_*
 	struct rectangle visible_area;
 };
 
@@ -76,7 +102,7 @@ struct RunningMachine
 	unsigned int memory_region_length[MAX_MEMORY_REGIONS];	/* some drivers might find this useful */
 	int memory_region_type[MAX_MEMORY_REGIONS];
 
-	struct AAEDriver* gamedrv;	/* contains the definition of the game machine */
+	const struct AAEDriver* gamedrv;	/* contains the definition of the game machine */
 	const struct AAEDriver* drv;	/* same as gamedrv */
 	struct InputPort* input_ports;	/* the input ports definition from the driver */
 	int orientation;	/* see the ORIENTATION_ defines above */
@@ -158,9 +184,17 @@ extern struct Settings config;
 
 extern struct RunningMachine* Machine;
 
-// The active game's driver: drivers[0], filled in by that game's init.
-// Null-terminated like AAE's table.
-extern AAEDriver* const drivers[];
+// The driver table: drivers[GAME_x] describes game x. Null-terminated like
+// AAE's table.
+extern const AAEDriver* const drivers[];
+
+// Starting, running and stopping the selected game (aae_mame_driver.cpp).
+int  init_game(int game);   // loads the ROM set and starts the game; returns 1 on success
+void run_game();            // one 60 Hz frame of the current game
+void end_game();            // stops the current game and frees its memory
+int  current_game();        // GAME_x of the game last started
+
+#include "driver_macros.h"
 
 inline unsigned int frames = 0;
 inline int frameavg = 0;

@@ -18,7 +18,6 @@
 #include "raster.h"
 #include "namco.h"
 #include "config.h"
-#include "asteroid.h"
 #include "cpu_control.h"
 #include "aae_mame_driver.h"
 #include "inptport.h"
@@ -62,7 +61,7 @@ BMFont* g_font = nullptr;
 // For FPS Counter
 static double g_lastFrameTimestampMs = 0.0;
 extern struct osd_bitmap* main_bitmap;
-extern struct rectangle* game_rect;
+static struct rectangle* game_rect = nullptr;
 
 #pragma warning(disable : 4996 4244)
 
@@ -193,15 +192,10 @@ static GameRect g_gameRect[GAME_COUNT] = {
 	{ 0.0f, 1024.0f,    0.0f, 1024.0f },   // solarq: 1024x768 visible area, stretched over the texture by solarq.cpp
 	{ 0.0f, 1024.0f,    0.0f, 1024.0f },   // starwars: AVG, 250 x 280 visible area drawn over the whole texture (4:3 after the frame squash, as MAME)
 };
-static const char* g_gameKey[GAME_COUNT] = { "asteroid", "astdelux", "spacduel", "solarq", "starwars" };
-static const char* g_gameName[GAME_COUNT] = { "Asteroids", "Asteroids Deluxe", "Space Duel", "Solar Quest", "Star Wars" };
-// Colour vector monitors (Wells-Gardner 6100, Amplifone) have a slot mask; the
-// black-and-white tubes do not.
-static const bool g_gameColor[GAME_COUNT] = { false, false, true, false, true };
 
 static int current_game_index()
 {
-	const int g = asteroid_current_game();
+	const int g = current_game();
 	return (g >= 0 && g < GAME_COUNT) ? g : GAME_ASTEROID;
 }
 
@@ -227,7 +221,8 @@ static VkrFrame vk_frame(double elapsedSeconds)
 static void crt_select_game()
 {
 	const int g = current_game_index();
-	crt_set_game(g_gameKey[g], g_gameName[g], g_gameColor[g]);
+	// Colour vector monitors (Wells-Gardner 6100, Amplifone) have a slot mask; the black-and-white tubes do not.
+	crt_set_game(drivers[g]->name, drivers[g]->desc, (drivers[g]->video_attributes & VECTOR_USES_COLOR) != 0);
 }
 
 // Load the running game's artwork and pick its shot style.
@@ -242,10 +237,10 @@ static void load_game_rects()
 	for (int i = 0; i < GAME_COUNT; i++)
 	{
 		GameRect& r = g_gameRect[i];
-		r.left = get_config_float(g_gameKey[i], "full_left", r.left);
-		r.right = get_config_float(g_gameKey[i], "full_right", r.right);
-		r.bottom = get_config_float(g_gameKey[i], "full_bottom", r.bottom);
-		r.top = get_config_float(g_gameKey[i], "full_top", r.top);
+		r.left = get_config_float(drivers[i]->name, "full_left", r.left);
+		r.right = get_config_float(drivers[i]->name, "full_right", r.right);
+		r.bottom = get_config_float(drivers[i]->name, "full_bottom", r.bottom);
+		r.top = get_config_float(drivers[i]->name, "full_top", r.top);
 	}
 }
 
@@ -360,7 +355,7 @@ void emu_update()
 	// game strobes VGGO; they stay retained until the next strobe. The Vector
 	// lines knobs go in first: each line takes its width as it is drawn.
 	crt_apply_beam_knobs();
-	run_asteroid();
+	run_game();
 	video_update(1);
 	mixer_update();
 
@@ -450,14 +445,14 @@ void emu_init()
 		int game = get_config_int("main", "game", GAME_ASTEROID);
 		if (game < 0 || game >= GAME_COUNT) game = GAME_ASTEROID;
 		LOG_INFO("starting game init (%d)", game);
-		if (!init_asteroid(game))
+		if (!init_game(game))
 		{
 			// A set that will not load falls back to Asteroids.
-			if (game != GAME_ASTEROID && init_asteroid(GAME_ASTEROID))
-				LOG_ERROR("emu_init: %s failed to start, running Asteroids", g_gameName[game]);
+			if (game != GAME_ASTEROID && init_game(GAME_ASTEROID))
+				LOG_ERROR("emu_init: %s failed to start, running Asteroids", drivers[game]->desc);
 			else
 			{
-				LOG_ERROR("emu_init: init_asteroid() failed");
+				LOG_ERROR("emu_init: init_game() failed");
 				ok = false;
 			}
 		}
@@ -552,34 +547,34 @@ void emu_end()
 	beam_shutdown();
 	vkr_shutdown();   // no-op under OpenGL
 	FrameLimiter::Shutdown();
-	end_asteroid();   // before the mixer goes: it stops samples and the POKEY stream
+	end_game();   // before the mixer goes: it stops samples and the POKEY stream
 	mixer_end();
 	LOG_INFO("emu_end: done");
 }
 
 int emu_get_game()
 {
-	return asteroid_current_game();
+	return current_game();
 }
 
 // Settings > Game: stop the running game and start the other one. If the new
 // one cannot start (ROMs missing), the previous game is started again.
 void emu_select_game(int game)
 {
-	if (!g_emuReady || game == asteroid_current_game()) return;
+	if (!g_emuReady || game == current_game()) return;
 
-	const int previous = asteroid_current_game();
+	const int previous = current_game();
 	LOG_INFO("Switching game %d -> %d", previous, game);
-	end_asteroid();
-	if (!init_asteroid(game))
+	end_game();
+	if (!init_game(game))
 	{
 		const int gi = (game >= 0 && game < GAME_COUNT) ? game : GAME_ASTEROID;
 		char msg[256];
 		snprintf(msg, sizeof(msg), "%s could not start. Check that roms\\%s.zip is present.",
-			g_gameName[gi], g_gameKey[gi]);
+			drivers[gi]->desc, drivers[gi]->name);
 		LOG_ERROR("%s", msg);
 		MessageBoxA(win_get_window(), msg, "Game", MB_ICONEXCLAMATION | MB_OK);
-		if (!init_asteroid(previous))
+		if (!init_game(previous))
 		{
 			LOG_ERROR("emu_select_game: could not restart the previous game");
 			g_emuReady = false;

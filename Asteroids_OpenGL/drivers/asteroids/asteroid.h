@@ -1,25 +1,36 @@
+//============================================================================
+// AAE is a poorly written M.A.M.E (TM) derivitave based on early MAME
+// code, 0.29 through .90 mixed with code of my own. This emulator was
+// created solely for my amusement and learning and is provided only
+// as an archival experience.
+//
+// All MAME code used and abused in this emulator remains the copyright
+// of the dedicated people who spend countless hours creating it. All
+// MAME code should be annotated as belonging to the MAME TEAM.
+//
+// SOME CODE BELOW IS FROM MAME and COPYRIGHT the MAME TEAM.
+//============================================================================
+//
+// asteroid.h - Atari Asteroids and Asteroids Deluxe driver entry points.
+
 #pragma once
-#ifndef DRIVER_H
-#define DRIVER_H
+#ifndef ASTEROID_H
+#define ASTEROID_H
 
 #ifdef _MSC_VER
 #pragma warning(disable:4996 4102)
 #endif
 
-#include "types.h"
-#include "cpu_fw.h"
+#include "aae_mame_driver.h"
 
-// Games this driver runs (Settings > Game).
-enum { GAME_ASTEROID = 0, GAME_ASTDELUX = 1, GAME_SPACDUEL = 2, GAME_SOLARQ = 3, GAME_STARWARS = 4 };
-enum { GAME_COUNT = 5 };
-
-// Driver entry points
-int  init_asteroid(int game);    // returns 1 on success
-void run_asteroid();             // one 60 Hz frame
+int  init_asteroid();    // return 1 on success
+int  init_astdelux();
+void run_asteroid();     // one 60 Hz frame
+void run_astdelux();
 void end_asteroid();
-int  asteroid_current_game();
+void end_astdelux();
 
-// NMI callbacks (defined in asteroid.cpp)
-extern void asteroid_interrupt(int param);
+extern const AAEDriver drv_asteroid;
+extern const AAEDriver drv_astdelux;
 
 #endif

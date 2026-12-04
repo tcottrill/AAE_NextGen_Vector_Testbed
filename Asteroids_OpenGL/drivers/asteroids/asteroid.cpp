@@ -1,19 +1,29 @@
-// license:BSD-3-Clause
-// MAME copyright-holders:Nicola Salmoria
-/***************************************************************************
+//============================================================================
+// AAE is a poorly written M.A.M.E (TM) derivitave based on early MAME
+// code, 0.29 through .90 mixed with code of my own. This emulator was
+// created solely for my amusement and learning and is provided only
+// as an archival experience.
+//
+// All MAME code used and abused in this emulator remains the copyright
+// of the dedicated people who spend countless hours creating it. All
+// MAME code should be annotated as belonging to the MAME TEAM.
+//
+// SOME CODE BELOW IS FROM MAME and COPYRIGHT the MAME TEAM.
+//============================================================================
+//
+// asteroid.cpp - Atari Asteroids and Asteroids Deluxe (6502, DVG vector generator).
 
-*/
-
+#include "types.h"
+#include "cpu_fw.h"
 #include "inptport.h"
 #include "asteroid.h"
 #include "sys_log.h"
 #include "aae_mame_driver.h"
+#include "aae_fileio.h"
 #include "raster.h"
-#include "namco.h"
 #include "timer.h"
 #include "cpu_control.h"
 #include "mame_fileio.h"
-#include "rom_loader.h"
 #include "rawinput.h"
 #include "mixer.h"
 #include "vector_draw.h"
@@ -23,37 +33,12 @@
 #include <direct.h>
 #include "er2055.h"
 #include "pokey_lite.h"
-#include "spacduel.h"
-#include "solarq.h"
-#include "starwars.h"
 
-#include <vector>
-#include <string>
-
-using Vec2 = aae::math::vec2;
-/*
-	Asteroids Voice breakdown:
-	0 - thump
-	1 - saucer
-	2 - player fire
-	3 - saucer fire
-	4 - player thrust
-	5 - extra life
-	6 - explosions
-*/
-
-float linewidth = 1.8;
-float pointsize = 2;
-int testsw = 0;
-int lastret = 0;
 struct osd_bitmap* main_bitmap;
-struct rectangle* game_rect;
+
+static void asteroid_interrupt(int dummy);
 
 /* Constants for the sound names in the asteroid sample array */
-/* Move the sounds Astdelux and Asteroid have in common to the */
-/* beginning. BW */
-/* Swapped High and Low thump. Corrected saucer sound stop */
-
 #define kExplode1    0
 #define kExplode2    1
 #define kExplode3    2
@@ -66,27 +51,6 @@ struct rectangle* game_rect;
 #define kSmallSaucer 9
 #define kSaucerFire	 10
 #define kLife        11
-/*
-static struct POKEYinterface pokey_interface =
-{
-	1,			// 4 chips 
-	1512000,
-	255,	// volume 
-	6,
-	NO_CLIP,
-	// The 8 pot handlers 
-	{ 0 },
-	{ 0 },
-	{ 0 },
-	{ 0 },
-	{ 0 },
-	{ 0 },
-	{ 0 },
-	{ 0},
-	// The allpot handler 
-	{ input_port_3_r }, //Dip here
-};
-*/
 
 static const char* asteroidsamples[] =
 {
@@ -153,7 +117,7 @@ static void load_game_samples(int game)
 	ast_snd = snd_ids[game];
 }
 
-int twos_comp_val(int num, int bits)
+static int twos_comp_val(int num, int bits)
 {
 	return (num << (32 - bits)) >> (32 - bits);
 }
@@ -323,342 +287,7 @@ WRITE_HANDLER(asteroid_vg_go_w)
 	dvg_busy_until = cpu_get_eterna_ticks(CPU0) + total_length;
 }
 
-#if 0   // previous experimental DVG walker, kept for reference
-#define memrdwd(address) ((GI[0][pc]) | (GI[0][pc+1]<<8))
-void dvg_generate_vector_list_old()
-{
-	int pc = 0x4000;
-	int sp = 0;
-
-	int stack[8];
-	int scale = 0;
-	int done = 0;
-	UINT16 firstwd, secondwd = 0;
-	UINT16 opcode;
-	int  x, y;
-	int temp;
-	int z;
-	int a;
-	double deltax, deltay;
-	double currentx, currenty;
-	int bright;
-
-	//LOG_INFO("STARTING DVG RUN");
-	while (!done)
-	{
-		firstwd = memrdwd(pc);
-		opcode = firstwd & 0xf000;
-		pc++;
-		pc++;
-		switch (opcode)
-		{
-		case 0xf000:
-
-			// compute raw X and Y values //
-
-			z = (firstwd & 0xf0) >> 4;
-			y = firstwd & 0x0300;
-			x = (firstwd & 0x03) << 8;
-
-			//Check Sign Values and adjust as necessary
-			if (firstwd & 0x0400) {	y = -y;	}
-			if (firstwd & 0x04){ x = -x; }
-
-			temp = 2 + ((firstwd >> 2) & 0x02) + ((firstwd >> 11) & 0x01);
-			temp = ((scale + temp) & 0x0f);
-			if (temp > 9)
-				temp = -1;
-
-			deltax = x >> (9 - temp);
-			deltay = y >> (9 - temp);
-
-			goto FINISH;
-			break;
-
-		case 0:
-		case 0x1000:
-		case 0x2000:
-		case 0x3000:
-		case 0x4000:
-		case 0x5000:
-		case 0x6000:
-		case 0x7000:
-		case 0x8000:
-		case 0x9000:
-
-			// Get Second Word
-			secondwd = memrdwd(pc);
-			pc++;
-			pc++;
-			// compute raw X and Y values and intensity //
-			z = secondwd >> 12;
-			y = firstwd & 0x03ff;
-			x = secondwd & 0x03ff;
-			//Scale Y best we can
-			x = x * 4;
-			y = y * 4;
-
-			//Check Sign Values and adjust as necessary
-			if (firstwd & 0x0400)	{y = -y;}
-			if (secondwd & 0x400)	{x = -x;}
-			// Do overall scaling
-			temp = scale + (opcode >> 12);
-			temp = temp & 0x0f;
-
-			if (temp > 9) { temp = -1; }
-
-			deltax = x >> (9 - temp);
-			deltay = y >> (9 - temp);
-			deltax = deltax / 4;
-			deltay = deltay / 4;
-		FINISH:
-
-			if (z > 0)
-			{
-				bright = (z * 16) + 32;
-				if (bright > 255) { bright = 255; }
-				//glColor3ub(bright, bright, bright);
-
-				
-				if ((currentx == (currentx)+deltax) && (currenty == (currenty)-deltay))
-				{
-					vector_add_point(Vec2((float)currentx, (float)currenty), 2.5f, RGB_WHITE);
-				}
-				else {
-					vector_add_line(Vec2((float) currentx, (float) currenty), Vec2((float)(currentx + deltax), (float)(currenty - deltay)), 2.5f,RGB_WHITE);
-					LOG_INFO("Line %f, %f", Vec2((float)currentx, (float)currenty), Vec2((float)(currentx + deltax), (float)(currenty - deltay)));
-
-				}
-			}
-
-			currentx += deltax;
-			currenty -= deltay;
-			deltax, deltay = 0;
-			break;
-
-		case 0xa000:
-
-			secondwd = memrdwd(pc);
-			pc++;
-			pc++;
-			x = twos_comp_val(secondwd, 12);
-			y = twos_comp_val(firstwd, 12);
-
-			//Do overall draw scaling
-			scale = (secondwd >> 12) & 0x0f;
-
-			currenty = (930 - y);
-			currentx = x;
-
-			break;
-
-		case 0xb000:
-			done = 1;
-			break;
-
-		case 0xc000:
-
-			a = 0x4000 + ((firstwd & 0x1fff) << 1);
-
-			stack[sp] = pc;
-
-			if (sp == 4)
-			{
-				done = 1;
-				sp = 0;
-			}
-			else
-				sp = sp + 1;
-			pc = a;
-
-			break;
-
-		case 0xd000:
-			sp = sp - 1;
-			pc = stack[sp];
-			break;
-
-		case 0xe000:
-
-			a = 0x4000 + ((firstwd & 0x1fff) << 1);
-			pc = a;
-			break;
-		}
-	}
-}
-*/
-void dvg_generate_vector_list()
-{
-	int pc = 0x4000;
-	int sp = 0;
-	int stack[8];
-	int scale = 0;
-	int done = 0;
-	UINT16 firstwd, secondwd = 0;
-	UINT16 opcode;
-	int  x, y;
-	int temp;
-	int z;
-	int a;
-	double deltax = 0.0, deltay = 0.0;
-	double currentx = 0.0, currenty = 0.0;
-	int bright;
-
-	//LOG_INFO("STARTING DVG RUN");
-	while (!done)
-	{
-		firstwd = memrdwd(pc);
-		opcode = firstwd & 0xf000;
-		pc += 2;
-
-		switch (opcode)
-		{
-		case 0xf000:
-			// compute raw X and Y values
-			z = (firstwd & 0x00f0) >> 4;
-			y = (firstwd & 0x0300);
-			x = (firstwd & 0x0003) << 8;
-
-			// Check sign values and adjust as necessary
-			if (firstwd & 0x0400) { y = -y; }
-			if (firstwd & 0x0004) { x = -x; }
-
-			temp = 2 + ((firstwd >> 2) & 0x02) + ((firstwd >> 11) & 0x01);
-			temp = ((scale + temp) & 0x0f);
-			if (temp > 9)
-				temp = -1;
-
-			deltax = x >> (9 - temp);
-			deltay = y >> (9 - temp);
-
-			goto FINISH;
-
-		case 0x0000:
-		case 0x1000:
-		case 0x2000:
-		case 0x3000:
-		case 0x4000:
-		case 0x5000:
-		case 0x6000:
-		case 0x7000:
-		case 0x8000:
-		case 0x9000:
-			// Get Second Word
-			secondwd = memrdwd(pc);
-			pc += 2;
-
-			// compute raw X and Y values and intensity
-			z = secondwd >> 12;
-			y = firstwd & 0x03ff;
-			x = secondwd & 0x03ff;
-
-			// Scale X/Y best we can (your original behavior)
-			x = x * 4;
-			y = y * 4;
-
-			// Check sign values and adjust as necessary
-			if (firstwd & 0x0400) { y = -y; }
-			if (secondwd & 0x0400) { x = -x; }
-
-			// Do overall scaling
-			temp = scale + (opcode >> 12);
-			temp &= 0x0f;
-			if (temp > 9) { temp = -1; }
-
-			deltax = x >> (9 - temp);
-			deltay = y >> (9 - temp);
-
-			deltax = deltax / 4.0;
-			deltay = deltay / 4.0;
-
-		FINISH:
-			if (z > 0)
-			{
-				bright = (z * 16) + 32;
-				if (bright > 255) { bright = 255; }
-
-				// FLIP Y DIRECTION HERE:
-				// Old: endY = currenty - deltay; currenty -= deltay;
-				// New: endY = currenty + deltay; currenty += deltay;
-
-				const double endx = currentx + deltax;
-				const double endy = currenty + deltay;
-
-				if ((currentx == endx) && (currenty == endy))
-				{
-					//vector_add_point(Vec2((float)currentx, (float)currenty), 2.5f, MAKE_RGBA(bright, bright, bright, 255));
-				}
-				else
-				{
-					//vector_add_point(Vec2((float)currentx, (float)currenty), 2.5f, MAKE_RGBA(bright, bright, bright, 255));
-
-					//vector_add_point(Vec2((float)endx, (float)endy), 2.5f, MAKE_RGBA(bright, bright, bright, 255));
-					//vector_add_line(Vec2((float)currentx, (float)currenty),Vec2((float)endx, (float)endy),2.8f,MAKE_RGBA(bright, bright, bright, 255));
-
-					//LOG_INFO("Line %f,%f -> %f,%f",	(float)currentx, (float)currenty,(float)endx, (float)endy);
-				}
-			}
-
-			currentx += deltax;
-			currenty += deltay;
-
-			deltax = 0.0;
-			deltay = 0.0;
-			break;
-
-		case 0xa000:
-			secondwd = memrdwd(pc);
-			pc += 2;
-
-			x = twos_comp_val(secondwd, 12);
-			y = twos_comp_val(firstwd, 12);
-
-			// Do overall draw scaling
-			scale = (secondwd >> 12) & 0x0f;
-
-			// FLIP Y FOR MOVES TOO:
-			// Old: currenty = (930 - y);
-			// New: currenty = y;
-			currentx = (double)x;
-			currenty = (double)y;
-			break;
-
-		case 0xb000:
-			done = 1;
-			break;
-
-		case 0xc000:
-			a = 0x4000 + ((firstwd & 0x1fff) << 1);
-			stack[sp] = pc;
-
-			if (sp == 4)
-			{
-				done = 1;
-				sp = 0;
-			}
-			else
-			{
-				sp = sp + 1;
-			}
-			pc = a;
-			break;
-
-		case 0xd000:
-			sp = sp - 1;
-			pc = stack[sp];
-			break;
-
-		case 0xe000:
-			a = 0x4000 + ((firstwd & 0x1fff) << 1);
-			pc = a;
-			break;
-		}
-	}
-}
-
-#endif
-
-void asteroid_interrupt(int dummy)
+static void asteroid_interrupt(int dummy)
 {
 	// Turn off interrupts if self-test is enabled
 	if (!(readinputportbytag("IN0") & 0x80))
@@ -851,7 +480,6 @@ WRITE_HANDLER(asteroid_sounds_w)
 
 WRITE_HANDLER(asteroid_noise_reset_w)
 {
-	//sample_stop (2);
 }
 
 
@@ -907,61 +535,6 @@ PORT_DIPNAME(0x01, 0x00, "Cabinet")
 PORT_DIPSETTING(0x00, "Upright")
 PORT_DIPSETTING(0x01, "Cocktail")
 PORT_BIT(0xfe, IP_ACTIVE_HIGH, IPT_UNKNOWN)
-INPUT_PORTS_END
-
-INPUT_PORTS_START(asterock)
-PORT_START("IN0")
-// Bit 0 is VG_HALT, handled in the machine dependent part
-PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_UNKNOWN)
-/* Bit 2 and 3 are handled in the machine dependent part. */
-/* Bit 2 is the 3 KHz source and Bit 3 the VG_HALT bit    */
-PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_UNKNOWN)
-PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_UNKNOWN)
-PORT_BIT(0x08, IP_ACTIVE_LOW, IPT_BUTTON3)
-PORT_BIT(0x10, IP_ACTIVE_HIGH, IPT_BUTTON1)
-PORT_BITX(0x20, IP_ACTIVE_HIGH, IPT_SERVICE, "Diagnostic Step", OSD_KEY_F1, IP_JOY_NONE)
-PORT_BIT(0x40, IP_ACTIVE_LOW, IPT_TILT)
-PORT_SERVICE(0x80, IP_ACTIVE_HIGH)
-
-PORT_START("IN1")
-PORT_BIT(0x01, IP_ACTIVE_HIGH, IPT_COIN1)
-PORT_BIT(0x02, IP_ACTIVE_HIGH, IPT_COIN2)
-PORT_BIT(0x04, IP_ACTIVE_HIGH, IPT_COIN3)
-PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_START1)
-PORT_BIT(0x10, IP_ACTIVE_HIGH, IPT_START2)
-PORT_BIT(0x20, IP_ACTIVE_HIGH, IPT_BUTTON2)
-PORT_BIT(0x40, IP_ACTIVE_HIGH, IPT_JOYSTICK_RIGHT | IPF_2WAY)
-PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_JOYSTICK_LEFT | IPF_2WAY)
-
-PORT_START("DSW")
-PORT_DIPNAME(0x03, 0x03, "Language")
-PORT_DIPSETTING(0x00, "English")
-PORT_DIPSETTING(0x01, "French")
-PORT_DIPSETTING(0x02, "German")
-PORT_DIPSETTING(0x03, "Italian")
-PORT_DIPNAME(0x0C, 0x04, DEF_STR(Lives))
-PORT_DIPSETTING(0x00, "2")
-PORT_DIPSETTING(0x04, "3")
-PORT_DIPSETTING(0x08, "4")
-PORT_DIPSETTING(0x0c, "5")
-PORT_DIPNAME(0x10, 0x00, "Records Table")
-PORT_DIPSETTING(0x00, DEF_STR(Off))
-PORT_DIPSETTING(0x10, DEF_STR(On))
-PORT_DIPNAME(0x20, 0x00, DEF_STR(Unknown))
-PORT_DIPSETTING(0x00, DEF_STR(Off))
-PORT_DIPSETTING(0x20, DEF_STR(On))
-PORT_DIPNAME(0x80, 0x80, DEF_STR(Coinage))
-PORT_DIPSETTING(0xc0, DEF_STR(2C_1C))
-PORT_DIPSETTING(0x80, DEF_STR(1C_1C))
-PORT_DIPSETTING(0x40, DEF_STR(1C_2C))
-PORT_DIPSETTING(0x00, DEF_STR(Free_Play))
-
-PORT_START("COCKTAIL")// Fake Cocktail Switch
-PORT_DIPNAME(0x01, 0x00, "Cabinet")
-PORT_DIPSETTING(0x00, "Upright")
-PORT_DIPSETTING(0x01, "Cocktail")
-PORT_BIT(0xfe, IP_ACTIVE_HIGH, IPT_UNKNOWN)
-
 INPUT_PORTS_END
 
 
@@ -1093,7 +666,7 @@ static void earom_save()
 *	Memory maps
 *
 *************************************/
-MEM_READ(AsteroidRead)
+static MEM_READ(AsteroidRead)
 MEM_ADDR(0x0000, 0x03ff, MRA_RAM)
 MEM_ADDR(0x2000, 0x2007, asteroid_IN0_r)
 MEM_ADDR(0x2400, 0x2407, asteroid_IN1_r)
@@ -1103,7 +676,7 @@ MEM_ADDR(0x5000, 0x57ff, MRA_ROM)
 MEM_ADDR(0x6800, 0x7fff, MRA_ROM)
 MEM_END
 
-MEM_WRITE(AsteroidWrite)
+static MEM_WRITE(AsteroidWrite)
 MEM_ADDR(0x0000, 0x03ff, MWA_RAM)
 MEM_ADDR(0x3000, 0x3000, asteroid_vg_go_w)
 MEM_ADDR(0x3200, 0x3200, asteroid_bank_switch_w)
@@ -1116,7 +689,7 @@ MEM_ADDR(0x5000, 0x57ff, MWA_ROM) //Vector Rom
 MEM_ADDR(0x6800, 0x7fff, MWA_ROM) //Program Rom
 MEM_END
 
-MEM_READ(AsteroidDeluxeRead)
+static MEM_READ(AsteroidDeluxeRead)
 MEM_ADDR(0x0000, 0x03ff, MRA_RAM)
 MEM_ADDR(0x2000, 0x2007, asteroid_IN0_r)
 MEM_ADDR(0x2400, 0x2407, asteroid_IN1_r)
@@ -1128,7 +701,7 @@ MEM_ADDR(0x4800, 0x57ff, MRA_ROM)   // vector ROM
 MEM_ADDR(0x6000, 0x7fff, MRA_ROM)   // program ROM
 MEM_END
 
-MEM_WRITE(AsteroidDeluxeWrite)
+static MEM_WRITE(AsteroidDeluxeWrite)
 MEM_ADDR(0x0000, 0x03ff, MWA_RAM)
 MEM_ADDR(0x2c00, 0x2c0f, pokey_1_w)
 MEM_ADDR(0x3000, 0x3000, asteroid_vg_go_w)
@@ -1150,263 +723,131 @@ MEM_END
 *	Driver entry points
 *
 *************************************/
-static int g_game = GAME_ASTEROID;
-
-int asteroid_current_game()
-{
-	return g_game;
-}
-
-void run_asteroid()
-{
-	if (g_game == GAME_SPACDUEL) { run_spacduel(); return; }
-	if (g_game == GAME_SOLARQ) { run_solarq(); return; }
-	if (g_game == GAME_STARWARS) { run_starwars(); return; }
-	update_input_ports();
-	if (g_game == GAME_ASTDELUX)
-		pokey_set_allpot((uint8_t)readinputportbytag("DSW2"));
-	cpu_run_all();
-	if (g_game == GAME_ASTDELUX)
-		pokey_frame_end();
-}
-
-/*************************************
- *
- *	MAME Shadow input port creation for
- * the Menu system and save
- *
- *************************************/
-
-int init_machine(void)
-{
-	LOG_INFO("Calling init machine to build shadow input ports");
-
-	if (Machine->gamedrv->input_ports)
-	{
-		int total = 1;
-		const struct InputPort* from;
-		struct InputPort* to;
-
-		from = Machine->gamedrv->input_ports;
-
-		total = 0;
-		do
-		{
-			total++;
-		} while ((from++)->type != IPT_END);
-
-		if ((Machine->input_ports = (InputPort*)malloc(total * sizeof(struct InputPort))) == 0)
-			return 1;
-
-		from = Machine->gamedrv->input_ports;
-		to = Machine->input_ports;
-
-		do
-		{
-			memcpy(to, from, sizeof(struct InputPort));
-
-			to++;
-		} while ((from++)->type != IPT_END);
-	}
-	return 0;
-}
 
 // POKEY mixer channel (samples use 2..8).
 static const int kPokeyMixerChannel = 12;
 static const int kPokeyVolume = 105;
 
-int init_asteroid(int game)
+// The ROMs are already loaded into GI[0] when this runs.
+static int asteroid_start(bool deluxe)
 {
-	if (game == GAME_SPACDUEL)
-	{
-		g_game = GAME_SPACDUEL;
-		return init_spacduel();
-	}
-	if (game == GAME_SOLARQ)
-	{
-		g_game = GAME_SOLARQ;
-		return init_solarq();
-	}
-	if (game == GAME_STARWARS)
-	{
-		g_game = GAME_STARWARS;
-		return init_starwars();
-	}
-
-	const bool deluxe = (game == GAME_ASTDELUX);
-	LOG_INFO("Starting %s init", deluxe ? "Asteroids Deluxe" : "Asteroids");
-
-	#define INIT_FAIL(MSG, ...) do { LOG_ERROR("init_asteroid FAIL: " MSG, ##__VA_ARGS__); goto fail; } while (0)
-	#define CHECK_ALLOC(PTR, NAME) do { if (!(PTR)) { INIT_FAIL("malloc failed for %s", NAME); } } while (0)
-	#define CHECK_ROM(OK, WHAT) do { if (!(OK)) { INIT_FAIL("ROM load failed: %s", WHAT); } } while (0)
-
-	g_game = deluxe ? GAME_ASTDELUX : GAME_ASTEROID;
-
-	// Set Game driver pointers
-	Machine->gamedrv = drivers[0];
-	Machine->drv = Machine->gamedrv;
-	Machine->gamedrv->name = deluxe ? "astdelux" : "asteroid";
-	Machine->gamedrv->desc = deluxe ? "Asteroids Deluxe" : "Asteroids";
-	Machine->name = Machine->gamedrv->name;
-	Machine->input_ports = deluxe ? input_ports_astdelux : input_ports_asteroid;
-
-	// -------------------------------------------------------------------------
-	// Memory: one 64K CPU space (GI[1..2] kept for the shared CPU code)
-	// -------------------------------------------------------------------------
-	for (int i = 0; i < 3; i++)
-	{
-		GI[i] = (unsigned char*)malloc(0x10000);
-		CHECK_ALLOC(GI[i], "GI");
-		memset(GI[i], 0, 0x10000);
-	}
-
-	if (deluxe)
-	{
-		const char* kZip = "roms\\astdelux.zip";
-		CHECK_ROM(loadRom(GI[0], kZip, "036430-02.d1", 0x6000, 0x0800), "036430-02.d1");
-		CHECK_ROM(loadRom(GI[0], kZip, "036431-02.ef1", 0x6800, 0x0800), "036431-02.ef1");
-		CHECK_ROM(loadRom(GI[0], kZip, "036432-02.fh1", 0x7000, 0x0800), "036432-02.fh1");
-		CHECK_ROM(loadRom(GI[0], kZip, "036433-03.j1", 0x7800, 0x0800), "036433-03.j1");
-		CHECK_ROM(loadRom(GI[0], kZip, "036433-03.j1", 0xf800, 0x0800), "036433-03.j1 (vectors)");
-		CHECK_ROM(loadRom(GI[0], kZip, "036800-02.r2", 0x4800, 0x0800), "036800-02.r2");
-		CHECK_ROM(loadRom(GI[0], kZip, "036799-01.np2", 0x5000, 0x0800), "036799-01.np2");
-	}
-	else
-	{
-		const char* kZip = "roms\\asteroid.zip";
-		CHECK_ROM(loadRom(GI[0], kZip, "035127.01", 0x5000, 0x0800), "CPU0 3n");
-		CHECK_ROM(loadRom(GI[0], kZip, "035145.01", 0x6800, 0x0800), "CPU0 3m");
-		CHECK_ROM(loadRom(GI[0], kZip, "035144.01", 0x7000, 0x0800), "CPU0 3l");
-		CHECK_ROM(loadRom(GI[0], kZip, "035143.01", 0x7800, 0x0800), "CPU0 3k");
-		CHECK_ROM(loadRom(GI[0], kZip, "035143.01", 0xf800, 0x0800), "CPU0 3k");
-	}
-
-	// -------------------------------------------------------------------------
-	// CPU: 6502 at 1.512 MHz, NMI four times a frame
-	// -------------------------------------------------------------------------
+	// 6502 at 1.512 MHz, NMI four times a frame
 	if (m_cpu_6502[0]) { delete m_cpu_6502[0]; m_cpu_6502[0] = nullptr; }
 	if (deluxe) init6502(AsteroidDeluxeRead, AsteroidDeluxeWrite, 0x7fff, 0);
 	else        init6502(AsteroidRead, AsteroidWrite, 0x7fff, 0);
 
-	for (int i = 0; i < MAX_CPU; i++)
-	{
-		Machine->gamedrv->cpu[i].cpu_type = CPU_NONE;
-		Machine->gamedrv->cpu[i].cpu_freq = 0;
-		Machine->gamedrv->cpu[i].cpu_divisions = 0;
-		Machine->gamedrv->cpu[i].cpu_intpass_per_frame = 1;
-		Machine->gamedrv->cpu[i].cpu_int_type = 0;
-		Machine->gamedrv->cpu[i].int_cpu = nullptr;
-	}
-	Machine->gamedrv->cpu[0].cpu_type = CPU_M6502;
-	Machine->gamedrv->cpu[0].cpu_freq = 1512000;
-	Machine->gamedrv->cpu[0].cpu_divisions = 100;
-	Machine->gamedrv->cpu[0].cpu_intpass_per_frame = 4;
-	Machine->gamedrv->cpu[0].cpu_int_type = INT_TYPE_NMI;
-	Machine->gamedrv->cpu[0].int_cpu = &asteroid_interrupt;
-
-	Machine->gamedrv->fps = 60;
-	Machine->sample_rate = config.audio_samplerate;
-
 	init_cpu_config();
 	timer_init();
-	init_machine();
 
-	// -------------------------------------------------------------------------
 	// Video: the DVG reads vector RAM/ROM straight from the CPU map.
-	// -------------------------------------------------------------------------
 	ram_bank = 0;
 	dvg_ram = GI[0] + 0x4000;
 	dvg_busy_until = 0;
-	Machine->gamedrv->visible_area.min_x = dvg_xmin;
-	Machine->gamedrv->visible_area.max_x = dvg_xmax;
-	Machine->gamedrv->visible_area.min_y = dvg_ymin;
-	Machine->gamedrv->visible_area.max_y = dvg_ymax;
 	beam_clear();
 
-	// -------------------------------------------------------------------------
 	// Sound
-	// -------------------------------------------------------------------------
-	load_game_samples(g_game);
+	load_game_samples(deluxe ? GAME_ASTDELUX : GAME_ASTEROID);
 	if (deluxe)
 	{
 		if (!pokey_start(1512000, kPokeyMixerChannel, kPokeyVolume))
-			INIT_FAIL("POKEY start failed");
+		{
+			LOG_ERROR("init_astdelux FAIL: POKEY start failed");
+			pokey_stop();
+			return 0;
+		}
 		earom_load();
 	}
 
 	load_input_port_settings();
-	if (!game_rect)
-	{
-		game_rect = (rectangle*)malloc(sizeof(rectangle));
-		if (game_rect)
-		{
-			game_rect->min_x = Machine->gamedrv->visible_area.min_x;
-			game_rect->max_x = Machine->gamedrv->visible_area.max_x;
-			game_rect->min_y = Machine->gamedrv->visible_area.min_y;
-			game_rect->max_y = Machine->gamedrv->visible_area.max_y;
-		}
-	}
-
-	LOG_INFO("Finished %s init", deluxe ? "Asteroids Deluxe" : "Asteroids");
 	return 1;
-
-fail:
-	pokey_stop();
-	for (int i = 0; i < 3; i++)
-	{
-		if (GI[i]) { free(GI[i]); GI[i] = nullptr; }
-	}
-
-#undef INIT_FAIL
-#undef CHECK_ALLOC
-#undef CHECK_ROM
-
-	return 0;
 }
 
+int init_asteroid()
+{
+	return asteroid_start(false);
+}
+
+int init_astdelux()
+{
+	return asteroid_start(true);
+}
+
+void run_asteroid()
+{
+	update_input_ports();
+	cpu_run_all();
+}
+
+void run_astdelux()
+{
+	update_input_ports();
+	pokey_set_allpot((uint8_t)readinputportbytag("DSW2"));
+	cpu_run_all();
+	pokey_frame_end();
+}
 
 void end_asteroid()
 {
-	samples_stop_all();
-	if (g_game == GAME_ASTDELUX)
-	{
-		pokey_stop();
-		earom_save();
-	}
-	else if (g_game == GAME_SPACDUEL)
-	{
-		end_spacduel();
-	}
-	else if (g_game == GAME_SOLARQ)
-	{
-		end_solarq();
-	}
-	else if (g_game == GAME_STARWARS)
-	{
-		end_starwars();
-	}
-
-	if (Machine && Machine->input_ports)
-		save_input_port_settings(); //save keys and dips
-
-	// Machine->input_ports points at a static port table: do not free it.
-	if (Machine)
-	{
-		Machine->input_ports = nullptr;
-	}
-
-	beam_clear();
-
-	if (m_cpu_6502[0]) { delete m_cpu_6502[0]; m_cpu_6502[0] = nullptr; }
-
-	for (int i = 0; i < 4; i++)
-	{
-		if (GI[i])
-		{
-			free(GI[i]);
-			GI[i] = nullptr;
-		}
-	}
-
-	LOG_INFO("Freed game memory");
 }
+
+void end_astdelux()
+{
+	pokey_stop();
+	earom_save();
+}
+
+/*************************************
+*
+*	ROM tables
+*
+*************************************/
+ROM_START(asteroid)
+ROM_REGION(0x10000, REGION_CPU1, 0)
+// Vector ROM
+ROM_LOAD("035127.01", 0x5000, 0x0800)
+ROM_LOAD("035145.01", 0x6800, 0x0800)
+ROM_LOAD("035144.01", 0x7000, 0x0800)
+ROM_LOAD("035143.01", 0x7800, 0x0800)
+ROM_RELOAD(0xf800, 0x0800)	/* for reset/interrupt vectors */
+ROM_END
+
+ROM_START(astdelux)
+ROM_REGION(0x10000, REGION_CPU1, 0)
+ROM_LOAD("036430-02.d1", 0x6000, 0x0800)
+ROM_LOAD("036431-02.ef1", 0x6800, 0x0800)
+ROM_LOAD("036432-02.fh1", 0x7000, 0x0800)
+ROM_LOAD("036433-03.j1", 0x7800, 0x0800)
+ROM_RELOAD(0xf800, 0x0800)	/* for reset/interrupt vectors */
+// Vector ROM
+ROM_LOAD("036800-02.r2", 0x4800, 0x0800)
+ROM_LOAD("036799-01.np2", 0x5000, 0x0800)
+ROM_END
+
+/*************************************
+*
+*	DRIVERS
+*
+*************************************/
+AAE_DRIVER_BEGIN(drv_asteroid, "asteroid", "Asteroids")
+AAE_DRIVER_ROM(rom_asteroid)
+AAE_DRIVER_FUNCS(&init_asteroid, &run_asteroid, &end_asteroid)
+AAE_DRIVER_INPUT(input_ports_asteroid)
+AAE_DRIVER_CPUS(
+	AAE_CPU_ENTRY(CPU_M6502, 1512000, 100, 4, INT_TYPE_NMI, &asteroid_interrupt),
+	AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY()
+)
+AAE_DRIVER_VIDEO_CORE(60, VIDEO_TYPE_VECTOR | VECTOR_USES_BW)
+AAE_DRIVER_SCREEN(dvg_xmin, dvg_xmax, dvg_ymin, dvg_ymax)
+AAE_DRIVER_END()
+
+AAE_DRIVER_BEGIN(drv_astdelux, "astdelux", "Asteroids Deluxe")
+AAE_DRIVER_ROM(rom_astdelux)
+AAE_DRIVER_FUNCS(&init_astdelux, &run_astdelux, &end_astdelux)
+AAE_DRIVER_INPUT(input_ports_astdelux)
+AAE_DRIVER_CPUS(
+	AAE_CPU_ENTRY(CPU_M6502, 1512000, 100, 4, INT_TYPE_NMI, &asteroid_interrupt),
+	AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY()
+)
+AAE_DRIVER_VIDEO_CORE(60, VIDEO_TYPE_VECTOR | VECTOR_USES_BW)
+AAE_DRIVER_SCREEN(dvg_xmin, dvg_xmax, dvg_ymin, dvg_ymax)
+AAE_DRIVER_END()

@@ -24,12 +24,11 @@
 
 #include "starwars.h"
 #include "starwars_snd.h"
-#include "asteroid.h"
 #include "inptport.h"
 #include "aae_mame_driver.h"
+#include "aae_fileio.h"
 #include "cpu_control.h"
 #include "timer.h"
-#include "rom_loader.h"
 #include "vector_draw.h"
 #include "colordefs.h"
 #include "sys_log.h"
@@ -41,7 +40,6 @@
 #include <random>
 #include <vector>
 
-extern int init_machine(void);   // asteroid.cpp: shadow input ports
 extern HWND win_get_window();    // winmain.cpp
 
 static const int kCpuHz = 1512000;               // MASTER_CLOCK / 8
@@ -996,97 +994,25 @@ PORT_BIT(0x08, IP_ACTIVE_HIGH, IPT_JOYSTICK_DOWN)
 INPUT_PORTS_END
 
 /***************************************************************************
-	Entry points (called from asteroid.cpp's init/run/end for GAME_STARWARS)
+	Entry points (called through the driver table in aae_mame_driver.cpp)
 ***************************************************************************/
 int init_starwars()
 {
-	LOG_INFO("Starting Star Wars init");
-
-	Machine->gamedrv = drivers[0];
-	Machine->drv = Machine->gamedrv;
-	Machine->gamedrv->name = "starwars";
-	Machine->gamedrv->desc = "Star Wars";
-	Machine->name = Machine->gamedrv->name;
-	Machine->input_ports = input_ports_starwars;
-
-	// CPU 0: 0x14000 bytes (the second ROM bank sits at 0x10000); CPU 1: 64K.
-	GI[0] = (unsigned char*)malloc(0x14000);
-	GI[1] = (unsigned char*)malloc(0x10000);
-	GI[2] = (unsigned char*)malloc(0x10000);   // unused; keeps the shared teardown happy
-	for (int i = 0; i < 3; i++) {
-		if (!GI[i]) { LOG_ERROR("Star Wars: out of memory"); goto fail; }
-	}
-	memset(GI[0], 0, 0x14000);
-	memset(GI[1], 0, 0x10000);
-	memset(GI[2], 0, 0x10000);
-
-	{
-		// ROM names and places from AAE's ROM_START(starwars) (MAME set "starwars", rev 2).
-		const char* kZip = "roms\\starwars.zip";
-		struct { const char* name; int addr, size; } main_roms[] = {
-			{ "136021-105.1l",   0x3000, 0x1000 },   // vector ROM
-			{ "136021.102.1hj",  0x8000, 0x2000 },
-			{ "136021.203.1jk",  0xa000, 0x2000 },
-			{ "136021.104.1kl",  0xc000, 0x2000 },
-			{ "136021.206.1m",   0xe000, 0x2000 },
-		};
-		for (auto& r : main_roms)
-			if (!loadRom(GI[0], kZip, r.name, r.addr, r.size)) { LOG_ERROR("Star Wars: ROM %s failed", r.name); goto fail; }
-
-		// 136021.214.1f is 16K: bank 0 at 0x6000 and bank 1 at 0x10000 (ROM_CONTINUE).
-		static unsigned char bankrom[0x4000];
-		if (!loadRom(bankrom, kZip, "136021.214.1f", 0x0000, 0x4000)) { LOG_ERROR("Star Wars: ROM 136021.214.1f failed"); goto fail; }
-		memcpy(GI[0] + 0x6000, bankrom, 0x2000);
-		memcpy(GI[0] + 0x10000, bankrom + 0x2000, 0x2000);
-
-		// Sound ROMs, each also loaded where the vectors and interrupt vectors are read.
-		static unsigned char sndrom[0x2000];
-		if (!loadRom(sndrom, kZip, "136021-107.1jk", 0x0000, 0x2000)) { LOG_ERROR("Star Wars: ROM 136021-107.1jk failed"); goto fail; }
-		memcpy(GI[1] + 0x4000, sndrom, 0x2000);
-		memcpy(GI[1] + 0xc000, sndrom, 0x2000);
-		if (!loadRom(sndrom, kZip, "136021-208.1h", 0x0000, 0x2000)) { LOG_ERROR("Star Wars: ROM 136021-208.1h failed"); goto fail; }
-		memcpy(GI[1] + 0x6000, sndrom, 0x2000);
-		memcpy(GI[1] + 0xe000, sndrom, 0x2000);
-
-		// Math box PROMs and the AVG state PROM.
-		const char* mathProms[4] = { "136021-110.7h", "136021-111.7j", "136021-112.7k", "136021-113.7l" };
-		for (int i = 0; i < 4; i++)
-			if (!loadRom(s_mathProm, kZip, mathProms[i], i * 0x400, 0x400)) { LOG_ERROR("Star Wars: PROM %s failed", mathProms[i]); goto fail; }
-		if (!loadRom(s_avgProm, kZip, "136021-109.4b", 0x0000, 0x0100)) { LOG_ERROR("Star Wars: AVG PROM failed"); goto fail; }
-	}
+	// The shared init_game() has loaded the ROMs (rom_starwars below): the main
+	// CPU's region is 0x14000 bytes (the second ROM bank sits at 0x10000).
+	// Math box PROMs and the AVG state PROM.
+	memcpy(s_mathProm, memory_region(REGION_USER1), 0x1000);
+	memcpy(s_avgProm, memory_region(REGION_PROMS), 0x100);
 
 	// CPUs: two 6809s at 1.512 MHz. The main IRQ and the RIOT come from poll timers
 	// timed against each CPU's own cycle count, so the scheduler injects no interrupts.
-	for (int i = 0; i < MAX_CPU; i++) {
-		Machine->gamedrv->cpu[i].cpu_type = CPU_NONE;
-		Machine->gamedrv->cpu[i].cpu_freq = 0;
-		Machine->gamedrv->cpu[i].cpu_divisions = 0;
-		Machine->gamedrv->cpu[i].cpu_intpass_per_frame = 1;
-		Machine->gamedrv->cpu[i].cpu_int_type = 0;
-		Machine->gamedrv->cpu[i].int_cpu = nullptr;
-	}
-	for (int i = 0; i < 2; i++) {
-		Machine->gamedrv->cpu[i].cpu_type = CPU_6809;
-		Machine->gamedrv->cpu[i].cpu_freq = kCpuHz;
-		Machine->gamedrv->cpu[i].cpu_divisions = 100;
-		Machine->gamedrv->cpu[i].cpu_intpass_per_frame = 0;
-		Machine->gamedrv->cpu[i].cpu_int_type = INT_TYPE_INT;
-	}
-	Machine->gamedrv->fps = 60;
-	Machine->sample_rate = config.audio_samplerate;
-
 	for (int i = 0; i < 2; i++) { delete m_cpu_6809[i]; m_cpu_6809[i] = nullptr; }
 	timer_init();
 	init_cpu_config();
 	init6809(StarWarsRead, StarWarsWrite, 0);
 	init6809(StarWarsAudioRead, StarWarsAudioWrite, 1);
-	init_machine();
 
 	// Video
-	Machine->gamedrv->visible_area.min_x = kVisMinX;
-	Machine->gamedrv->visible_area.max_x = kVisMaxX;
-	Machine->gamedrv->visible_area.min_y = kVisMinY;
-	Machine->gamedrv->visible_area.max_y = kVisMaxY;
 	s_vram = GI[0];
 	s_xcenter = ((kVisMaxX + kVisMinX) / 2) << 16;
 	s_ycenter = ((kVisMaxY + kVisMinY) / 2) << 16;
@@ -1109,7 +1035,7 @@ int init_starwars()
 	nvram_load();
 
 	// Sound board (silent in stage 1: starwars_snd.h)
-	if (!starwars_snd_start()) { LOG_ERROR("Star Wars: sound board start failed"); goto fail; }
+	if (!starwars_snd_start()) { LOG_ERROR("Star Wars: sound board start failed"); return 0; }
 
 	// Main IRQ and the reset hook
 	s_nextIrq = cpu_get_eterna_ticks(CPU0) + kMainIrqCycles;
@@ -1119,12 +1045,7 @@ int init_starwars()
 
 	load_input_port_settings();
 
-	LOG_INFO("Finished Star Wars init");
 	return 1;
-
-fail:
-	for (int i = 0; i < 3; i++) { if (GI[i]) { free(GI[i]); GI[i] = nullptr; } }
-	return 0;
 }
 
 void run_starwars()
@@ -1145,3 +1066,50 @@ void end_starwars()
 	nvram_save();
 	for (int i = 0; i < 2; i++) { delete m_cpu_6809[i]; m_cpu_6809[i] = nullptr; }
 }
+
+/***************************************************************************
+	ROM set (AAE ROM_START(starwars), MAME set "starwars", rev 2)
+***************************************************************************/
+ROM_START(starwars)
+ROM_REGION(0x14000, REGION_CPU1, 0)   /* the second ROM bank sits at 0x10000 */
+// Vector ROM
+ROM_LOAD("136021-105.1l", 0x3000, 0x1000)
+ROM_LOAD("136021.214.1f", 0x6000, 0x2000)   /* ROM 0 bank pages 0 and 1 */
+ROM_CONTINUE(0x10000, 0x2000)
+ROM_LOAD("136021.102.1hj", 0x8000, 0x2000)
+ROM_LOAD("136021.203.1jk", 0xa000, 0x2000)
+ROM_LOAD("136021.104.1kl", 0xc000, 0x2000)
+ROM_LOAD("136021.206.1m", 0xe000, 0x2000)
+// Sound ROMs, each also loaded where the vectors and interrupt vectors are read
+ROM_REGION(0x10000, REGION_CPU2, 0)
+ROM_LOAD("136021-107.1jk", 0x4000, 0x2000)
+ROM_RELOAD(0xc000, 0x2000)
+ROM_LOAD("136021-208.1h", 0x6000, 0x2000)
+ROM_RELOAD(0xe000, 0x2000)
+// Math box PROMs
+ROM_REGION(0x1000, REGION_USER1, 0)
+ROM_LOAD("136021-110.7h", 0x0000, 0x0400)
+ROM_LOAD("136021-111.7j", 0x0400, 0x0400)
+ROM_LOAD("136021-112.7k", 0x0800, 0x0400)
+ROM_LOAD("136021-113.7l", 0x0c00, 0x0400)
+// AVG PROM
+ROM_REGION(0x100, REGION_PROMS, 0)
+ROM_LOAD("136021-109.4b", 0x0000, 0x0100)
+ROM_END
+
+/***************************************************************************
+	DRIVERS
+***************************************************************************/
+AAE_DRIVER_BEGIN(drv_starwars, "starwars", "Star Wars")
+AAE_DRIVER_ROM(rom_starwars)
+AAE_DRIVER_FUNCS(&init_starwars, &run_starwars, &end_starwars)
+AAE_DRIVER_INPUT(input_ports_starwars)
+// Two 6809s at 1.512 MHz. The main IRQ and the RIOT come from poll timers
+// timed against each CPU's own cycle count, so the scheduler injects no interrupts.
+AAE_DRIVER_CPUS(
+	AAE_CPU_ENTRY(CPU_6809, kCpuHz, 100, 0, INT_TYPE_INT, nullptr),
+	AAE_CPU_ENTRY(CPU_6809, kCpuHz, 100, 0, INT_TYPE_INT, nullptr),
+	AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY())
+AAE_DRIVER_VIDEO_CORE(60, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR)
+AAE_DRIVER_SCREEN(kVisMinX, kVisMaxX, kVisMinY, kVisMaxY)
+AAE_DRIVER_END()

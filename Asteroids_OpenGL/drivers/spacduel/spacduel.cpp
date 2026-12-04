@@ -18,12 +18,11 @@
 ***************************************************************************/
 
 #include "spacduel.h"
-#include "asteroid.h"
 #include "inptport.h"
 #include "aae_mame_driver.h"
+#include "aae_fileio.h"
 #include "cpu_control.h"
 #include "timer.h"
-#include "rom_loader.h"
 #include "mixer.h"
 #include "vector_draw.h"
 #include "colordefs.h"
@@ -34,8 +33,6 @@
 #include <cstring>
 #include <direct.h>
 #include <vector>
-
-extern int init_machine(void);   // asteroid.cpp: shadow input ports
 
 // AAE lock60 board clock: 1,512,000 * 240 / 246.09375.
 static const int kCpuHz = 1474560;
@@ -458,73 +455,21 @@ PORT_BIT(0x80, IP_ACTIVE_HIGH, IPT_UNUSED)
 INPUT_PORTS_END
 
 /***************************************************************************
-	Entry points (called from asteroid.cpp's init/run/end for GAME_SPACDUEL)
+	Entry points (called through the driver table in aae_mame_driver.cpp)
 ***************************************************************************/
 int init_spacduel()
 {
-	LOG_INFO("Starting Space Duel init");
-
-	Machine->gamedrv = drivers[0];
-	Machine->drv = Machine->gamedrv;
-	Machine->gamedrv->name = "spacduel";
-	Machine->gamedrv->desc = "Space Duel";
-	Machine->name = Machine->gamedrv->name;
-	Machine->input_ports = input_ports_spacduel;
-
-	for (int i = 0; i < 3; i++) {
-		GI[i] = (unsigned char*)malloc(0x10000);
-		if (!GI[i]) { LOG_ERROR("Space Duel: out of memory"); goto fail; }
-		memset(GI[i], 0, 0x10000);
-	}
-
-	{
-		// ROM names and places from AAE's rom_spacduel.
-		const char* kZip = "roms\\spacduel.zip";
-		struct { const char* name; int addr, size; } roms[] = {
-			{ "136006-106.r7",  0x2800, 0x0800 },   // vector ROM
-			{ "136006-107.np7", 0x3000, 0x1000 },
-			{ "136006-201.r1",  0x4000, 0x1000 },   // program ROM
-			{ "136006-102.np1", 0x5000, 0x1000 },
-			{ "136006-103.m1",  0x6000, 0x1000 },
-			{ "136006-104.kl1", 0x7000, 0x1000 },
-			{ "136006-105.j1",  0x8000, 0x1000 },
-		};
-		for (auto& r : roms)
-			if (!loadRom(GI[0], kZip, r.name, r.addr, r.size)) { LOG_ERROR("Space Duel: ROM %s failed", r.name); goto fail; }
-		// 136006-105.j1 is mirrored up to 0xffff (reset and IRQ vectors).
-		for (int a = 0x9000; a < 0x10000; a += 0x1000) memcpy(GI[0] + a, GI[0] + 0x8000, 0x1000);
-		if (!loadRom(s_avgProm, kZip, "136002-125.n4", 0x0000, 0x0100)) { LOG_ERROR("Space Duel: AVG PROM failed"); goto fail; }
-	}
+	// The shared init_game() has loaded the ROMs (rom_spacduel below).
+	memcpy(s_avgProm, memory_region(REGION_PROMS), 0x100);
 
 	// CPU: 6502, IRQ four times a frame (6144 CPU cycles apart).
 	if (m_cpu_6502[0]) { delete m_cpu_6502[0]; m_cpu_6502[0] = nullptr; }
 	init6502(SpaceDuelRead, SpaceDuelWrite, 0xffff, 0);
-	for (int i = 0; i < MAX_CPU; i++) {
-		Machine->gamedrv->cpu[i].cpu_type = CPU_NONE;
-		Machine->gamedrv->cpu[i].cpu_freq = 0;
-		Machine->gamedrv->cpu[i].cpu_divisions = 0;
-		Machine->gamedrv->cpu[i].cpu_intpass_per_frame = 1;
-		Machine->gamedrv->cpu[i].cpu_int_type = 0;
-		Machine->gamedrv->cpu[i].int_cpu = nullptr;
-	}
-	Machine->gamedrv->cpu[0].cpu_type = CPU_M6502;
-	Machine->gamedrv->cpu[0].cpu_freq = kCpuHz;
-	Machine->gamedrv->cpu[0].cpu_divisions = 100;
-	Machine->gamedrv->cpu[0].cpu_intpass_per_frame = 4;
-	Machine->gamedrv->cpu[0].cpu_int_type = INT_TYPE_INT;
-	Machine->gamedrv->cpu[0].int_cpu = &spacduel_interrupt;
-	Machine->gamedrv->fps = 60;
-	Machine->sample_rate = config.audio_samplerate;
 
 	init_cpu_config();
 	timer_init();
-	init_machine();
 
 	// Video
-	Machine->gamedrv->visible_area.min_x = kVisMinX;
-	Machine->gamedrv->visible_area.max_x = kVisMaxX;
-	Machine->gamedrv->visible_area.min_y = kVisMinY;
-	Machine->gamedrv->visible_area.max_y = kVisMaxY;
 	s_vram = GI[0] + 0x2000;
 	s_xcenter = ((kVisMaxX + kVisMinX) / 2) << 16;
 	s_ycenter = ((kVisMaxY + kVisMinY) / 2) << 16;
@@ -538,18 +483,13 @@ int init_spacduel()
 	// Sound: two POKEYs at the CPU clock (the games read ALLPOT 4 cycles after POTGO).
 	if (!pokey_start(kCpuHz, kPokeyMixerChannel, kPokeyVolume, 2)) {
 		LOG_ERROR("Space Duel: POKEY start failed");
-		goto fail;
+		pokey_stop();
+		return 0;
 	}
 	earom_load();
 	load_input_port_settings();
 
-	LOG_INFO("Finished Space Duel init");
 	return 1;
-
-fail:
-	pokey_stop();
-	for (int i = 0; i < 3; i++) { if (GI[i]) { free(GI[i]); GI[i] = nullptr; } }
-	return 0;
 }
 
 void run_spacduel()
@@ -566,3 +506,44 @@ void end_spacduel()
 	pokey_stop();
 	earom_save();
 }
+
+/***************************************************************************
+	ROM set (names and places from AAE's rom_spacduel)
+***************************************************************************/
+ROM_START(spacduel)
+ROM_REGION(0x10000, REGION_CPU1, 0)
+// Vector ROM
+ROM_LOAD("136006-106.r7", 0x2800, 0x0800)
+ROM_LOAD("136006-107.np7", 0x3000, 0x1000)
+// Program ROM
+ROM_LOAD("136006-201.r1", 0x4000, 0x1000)
+ROM_LOAD("136006-102.np1", 0x5000, 0x1000)
+ROM_LOAD("136006-103.m1", 0x6000, 0x1000)
+ROM_LOAD("136006-104.kl1", 0x7000, 0x1000)
+ROM_LOAD("136006-105.j1", 0x8000, 0x1000)
+// 136006-105.j1 is mirrored up to 0xffff (reset and IRQ vectors)
+ROM_RELOAD(0x9000, 0x1000)
+ROM_RELOAD(0xa000, 0x1000)
+ROM_RELOAD(0xb000, 0x1000)
+ROM_RELOAD(0xc000, 0x1000)
+ROM_RELOAD(0xd000, 0x1000)
+ROM_RELOAD(0xe000, 0x1000)
+ROM_RELOAD(0xf000, 0x1000)
+// AVG PROM
+ROM_REGION(0x100, REGION_PROMS, 0)
+ROM_LOAD("136002-125.n4", 0x0000, 0x0100)
+ROM_END
+
+/***************************************************************************
+	DRIVERS
+***************************************************************************/
+AAE_DRIVER_BEGIN(drv_spacduel, "spacduel", "Space Duel")
+AAE_DRIVER_ROM(rom_spacduel)
+AAE_DRIVER_FUNCS(&init_spacduel, &run_spacduel, &end_spacduel)
+AAE_DRIVER_INPUT(input_ports_spacduel)
+AAE_DRIVER_CPUS(
+	AAE_CPU_ENTRY(CPU_M6502, kCpuHz, 100, 4, INT_TYPE_INT, &spacduel_interrupt),
+	AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY())
+AAE_DRIVER_VIDEO_CORE(60, VIDEO_TYPE_VECTOR | VECTOR_USES_COLOR)
+AAE_DRIVER_SCREEN(kVisMinX, kVisMaxX, kVisMinY, kVisMaxY)
+AAE_DRIVER_END()

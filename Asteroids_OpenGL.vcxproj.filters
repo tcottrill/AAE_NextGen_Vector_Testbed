@@ -116,10 +116,11 @@
   <ItemGroup>
     <ClCompile Include="Asteroids_OpenGL\aae_mame_driver.cpp"><Filter>Emulation Core</Filter></ClCompile>
     <ClInclude Include="Asteroids_OpenGL\aae_mame_driver.h"><Filter>Emulation Core</Filter></ClInclude>
+    <ClInclude Include="Asteroids_OpenGL\driver_macros.h"><Filter>Emulation Core</Filter></ClInclude>
     <ClCompile Include="Asteroids_OpenGL\mame_fileio.cpp"><Filter>Emulation Core</Filter></ClCompile>
     <ClInclude Include="Asteroids_OpenGL\mame_fileio.h"><Filter>Emulation Core</Filter></ClInclude>
-    <ClCompile Include="Asteroids_OpenGL\rom_loader.cpp"><Filter>Emulation Core</Filter></ClCompile>
-    <ClInclude Include="Asteroids_OpenGL\rom_loader.h"><Filter>Emulation Core</Filter></ClInclude>
+    <ClCompile Include="Asteroids_OpenGL\aae_fileio.cpp"><Filter>Emulation Core</Filter></ClCompile>
+    <ClInclude Include="Asteroids_OpenGL\aae_fileio.h"><Filter>Emulation Core</Filter></ClInclude>
     <ClCompile Include="Asteroids_OpenGL\config.cpp"><Filter>Emulation Core</Filter></ClCompile>
     <ClInclude Include="Asteroids_OpenGL\config.h"><Filter>Emulation Core</Filter></ClInclude>
     <ClCompile Include="Asteroids_OpenGL\raster.cpp"><Filter>Emulation Core</Filter></ClCompile>

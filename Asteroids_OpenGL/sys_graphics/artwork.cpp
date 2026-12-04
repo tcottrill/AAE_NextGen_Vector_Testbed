@@ -6,7 +6,7 @@
 #include "sys_texture.h"
 #include "sys_log.h"
 #include "iniFile.h"
-#include "asteroid.h"
+#include "aae_mame_driver.h"
 #include "sys_fileio.h"
 #include "stb_image.h"
 #include "vk_renderer.h"

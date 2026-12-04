@@ -23,12 +23,11 @@
 ***************************************************************************/
 
 #include "solarq.h"
-#include "asteroid.h"
 #include "inptport.h"
 #include "aae_mame_driver.h"
+#include "aae_fileio.h"
 #include "cpu_control.h"
 #include "timer.h"
-#include "rom_loader.h"
 #include "mixer.h"
 #include "vector_draw.h"
 #include "colordefs.h"
@@ -36,8 +35,6 @@
 #include "ccpu.h"
 #include <cstring>
 #include <vector>
-
-extern int init_machine(void);   // asteroid.cpp: shadow input ports
 
 static const int kCpuHz = 4980750;
 static const int kCyclesPerTick = 131072;   // 38 Hz frame clock
@@ -273,59 +270,15 @@ PORT_BIT(0x0001, IP_ACTIVE_LOW, IPT_BUTTON4 | IPF_PLAYER1)
 INPUT_PORTS_END
 
 /***************************************************************************
-	Entry points (called from asteroid.cpp for GAME_SOLARQ)
+	Entry points (called through the driver table in aae_mame_driver.cpp)
 ***************************************************************************/
 int init_solarq()
 {
-	LOG_INFO("Starting Solar Quest init");
-
-	Machine->gamedrv = drivers[0];
-	Machine->drv = Machine->gamedrv;
-	Machine->gamedrv->name = "solarq";
-	Machine->gamedrv->desc = "Solar Quest";
-	Machine->name = Machine->gamedrv->name;
-	Machine->input_ports = input_ports_solarq;
-
-	for (int i = 0; i < 3; i++) {
-		GI[i] = (unsigned char*)malloc(0x10000);
-		if (!GI[i]) { LOG_ERROR("Solar Quest: out of memory"); goto fail; }
-		memset(GI[i], 0, 0x10000);
-	}
-
-	{
-		// ROM_LOAD16_BYTE: each pair of 4K ROMs is interleaved, even bytes then odd.
-		const char* kZip = "roms\\solarq.zip";
-		struct { const char* name; int base; } roms[] = {
-			{ "solar.6t", 0x0000 }, { "solar.6p", 0x0001 },
-			{ "solar.6u", 0x2000 }, { "solar.6r", 0x2001 },
-		};
-		unsigned char* tmp = GI[1];
-		for (auto& r : roms) {
-			if (!loadRom(tmp, kZip, r.name, 0, 0x1000)) { LOG_ERROR("Solar Quest: ROM %s failed", r.name); goto fail; }
-			for (int i = 0; i < 0x1000; i++) GI[0][r.base + i * 2] = tmp[i];
-		}
-		memset(GI[1], 0, 0x10000);
-	}
-
+	// The shared init_game() has loaded the ROMs (rom_solarq below).
 	// No cpu_control CPUs: the CCPU is run directly by run_solarq.
-	for (int i = 0; i < MAX_CPU; i++) {
-		Machine->gamedrv->cpu[i].cpu_type = CPU_NONE;
-		Machine->gamedrv->cpu[i].cpu_freq = 0;
-		Machine->gamedrv->cpu[i].cpu_divisions = 0;
-		Machine->gamedrv->cpu[i].cpu_intpass_per_frame = 1;
-		Machine->gamedrv->cpu[i].cpu_int_type = 0;
-		Machine->gamedrv->cpu[i].int_cpu = nullptr;
-	}
 	if (m_cpu_6502[0]) { delete m_cpu_6502[0]; m_cpu_6502[0] = nullptr; }
-	Machine->gamedrv->fps = 60;
-	Machine->sample_rate = config.audio_samplerate;
-	Machine->gamedrv->visible_area.min_x = 0;
-	Machine->gamedrv->visible_area.max_x = kVisW;
-	Machine->gamedrv->visible_area.min_y = 0;
-	Machine->gamedrv->visible_area.max_y = kVisH;
 	init_cpu_config();
 	timer_init();
-	init_machine();
 
 	// init_cinemat + init_solarq
 	coin_detected = 0;
@@ -352,12 +305,7 @@ int init_solarq()
 	}
 
 	load_input_port_settings();
-	LOG_INFO("Finished Solar Quest init");
 	return 1;
-
-fail:
-	for (int i = 0; i < 3; i++) { if (GI[i]) { free(GI[i]); GI[i] = nullptr; } }
-	return 0;
 }
 
 void run_solarq()
@@ -393,3 +341,28 @@ void end_solarq()
 	ccpu_reset();
 	s_building.clear();
 }
+
+/***************************************************************************
+	ROM set (cinematronics_driver.cpp rom_solarq)
+***************************************************************************/
+ROM_START(solarq)
+ROM_REGION(0x10000, REGION_CPU1, 0)
+ROM_LOAD16_BYTE("solar.6t", 0x0000, 0x1000)
+ROM_LOAD16_BYTE("solar.6p", 0x0001, 0x1000)
+ROM_LOAD16_BYTE("solar.6u", 0x2000, 0x1000)
+ROM_LOAD16_BYTE("solar.6r", 0x2001, 0x1000)
+ROM_END
+
+/***************************************************************************
+	DRIVERS
+***************************************************************************/
+AAE_DRIVER_BEGIN(drv_solarq, "solarq", "Solar Quest")
+AAE_DRIVER_ROM(rom_solarq)
+AAE_DRIVER_FUNCS(&init_solarq, &run_solarq, &end_solarq)
+AAE_DRIVER_INPUT(input_ports_solarq)
+// No cpu_control CPUs: the CCPU is run directly by run_solarq.
+AAE_DRIVER_CPUS(
+	AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY(), AAE_CPU_NONE_ENTRY())
+AAE_DRIVER_VIDEO_CORE(60, VIDEO_TYPE_VECTOR | VECTOR_USES_BW)
+AAE_DRIVER_SCREEN(0, kVisW, 0, kVisH)
+AAE_DRIVER_END()
