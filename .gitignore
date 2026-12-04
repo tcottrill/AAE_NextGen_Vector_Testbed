@@ -18,3 +18,6 @@ x64/Release/*
 !x64/Release/shaders/
 !x64/Release/aae.ini
 !x64/Release/Compiling Shaders.txt
+
+# Camera originals of the 6100 photos; the WebP copies are what the readme uses
+images/6100_screen_pics/*.JPG
