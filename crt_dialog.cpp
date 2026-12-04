@@ -56,6 +56,10 @@ static void sync_all()
         const float v = crt_get_knob(i);
         SendMessageW(s_slider[i], TBM_SETPOS, TRUE, slider_pos(i, v));
         set_value_text(i, v);
+        // A knob with no effect for this game (the mask on a black-and-white tube) is greyed.
+        const BOOL on = crt_knob_available(i) ? TRUE : FALSE;
+        EnableWindow(s_slider[i], on);
+        EnableWindow(s_value[i], on);
     }
     s_syncing = false;
 }
@@ -117,6 +121,7 @@ static void build_controls(HWND wnd, int dpi)
         { CRT_K_BLOOM,   L"Bloom" },
         { CRT_K_HDR_PAPER, L"HDR output (Vulkan, Settings > HDR Output)" },
         { CRT_K_LINE_WIDTH, L"Vector lines" },
+        { CRT_K_MASK, L"Shadow mask (colour games only)" },
     };
     const int rowW = labelW + sliderW + S(8) + valueW;
     size_t nextSection = 0;

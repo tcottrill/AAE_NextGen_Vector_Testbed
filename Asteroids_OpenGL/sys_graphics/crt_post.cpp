@@ -47,6 +47,41 @@ uniform float uPersist;    // 0 = persistence off; uPhos is then never sampled
 uniform float uTail;       // share of the afterglow from the slow component
 uniform sampler2D uBloom;  // blurred emitted picture (RGB), unit 2
 uniform float uBloomAmt;   // 0 = bloom off; uBloom is then never sampled
+uniform float uMask;       // slot mask strength 0..1 (0 = off)
+uniform float uMaskPitch;  // one RGB triad, output px
+uniform float uMaskOrgX;   // picture corner, output px (gl_FragCoord space)
+uniform float uMaskOrgY;
+uniform float uMaskMax;    // linear-light ceiling (1 = SDR white)
+
+// Slot-mask phosphor coverage of this output pixel, one value per colour
+// (0 = behind the mask, 1 = fully lit phosphor). p is in output pixels from the
+// picture's corner, pitch is one RGB triad in output pixels. Measured from
+// close-ups of a Wells-Gardner 6100: three vertical stripes per triad with
+// black guard bands between them, each stripe cut into rounded lozenges about
+// as tall as the triad is wide with a hairline gap, and every other triad
+// shifted down by half a lozenge. 3 x 3 samples per pixel keep the hairline
+// gaps and the 1 px stripes of a 3 px triad from aliasing.
+vec3 slotMask(vec2 p, float pitch){
+    vec2  hs = vec2(0.13, 0.44) * pitch;   // lit half-size: 78% of a stripe, 88% of the period
+    float r  = hs.x * 0.8;                 // corner radius: nearly round ends
+    vec3  m  = vec3(0.0);
+    for (int i = -1; i <= 1; ++i) {
+        for (int j = -1; j <= 1; ++j) {
+            vec2  q   = p + vec2(float(i), float(j)) / 3.0;
+            float u   = q.x / pitch;
+            float tri = floor(u);
+            float s   = fract(u) * 3.0;
+            float sub = floor(s);
+            vec2  l   = vec2((fract(s) - 0.5) * pitch / 3.0,
+                             (fract(q.y / pitch + 0.5 * mod(tri, 2.0)) - 0.5) * pitch);
+            vec2  d2  = abs(l) - hs + r;
+            float d   = length(max(d2, 0.0)) + min(max(d2.x, d2.y), 0.0) - r;
+            float c   = clamp(0.5 - d * 3.0, 0.0, 1.0);
+            m += c * vec3(equal(vec3(sub), vec3(0.0, 1.0, 2.0)));
+        }
+    }
+    return m / 9.0;
+}
 
 void main(){
     vec2 px = 1.0 / uSrcSize;
@@ -85,6 +120,24 @@ void main(){
     // 1b) Beam overdrive, clamped like a saturating phosphor.
     col = min(col * uContrast, vec3(1.0));
 
+    // 1c) Slot mask (colour tubes), in linear light. The mask passes about 22%
+    //     of each colour, so the beam is driven harder by the same factor to
+    //     keep the average brightness; what exceeds the ceiling burns the
+    //     lozenge towards white, as an overdriven phosphor does. Halation and
+    //     bloom are added after this: that light spreads in the faceplate
+    //     glass, in front of the mask, and shows no stripes.
+    if (uMask > 0.0) {
+        vec3  m    = slotMask(gl_FragCoord.xy - vec2(uMaskOrgX, uMaskOrgY), uMaskPitch);
+        vec3  lin  = pow(col, vec3(2.2));
+        // Strength is perceptual: the dark stripes fall to (1 - strength) on screen.
+        float flr  = pow(1.0 - uMask, 2.2);
+        float gain = 1.0 / mix(0.22, 1.0, flr);
+        vec3  lit  = lin * mix(vec3(flr), vec3(1.0), m) * gain;
+        vec3  over = max(lit - uMaskMax, 0.0);
+        lit = min(lit + dot(over, vec3(1.0 / 3.0)) * 0.2, vec3(uMaskMax));
+        col = pow(lit, vec3(1.0 / 2.2));
+    }
+
     // 2) Halation from the source's mip pyramid, screen blend.
     if (uHalation > 0.0) {
         float lod = log2(max(uHalRadius, 1.0));
@@ -107,12 +160,14 @@ void main(){
 }
 )";
 
-// Phosphor update: F,S_new = max(lit, F,S_old * decay), one texel per source px.
-// B carries the texel's white weight from when it was last lit: the white part
-// of the colour (min of R,G,B, so pure white at full intensity is 1 and a
-// saturated colour is 0) above a threshold. The weight stretches both decay
-// times by 2^(boost * weight), so the brightest white objects fade slower than
-// the rest of the screen; each step of boost doubles their decay times.
+// Phosphor update: F,S_new = max(deposit, F,S_old * decay), one texel per source px.
+// A carries the texel's white weight from when it was last lit: the beam
+// energy (mean of R,G,B, so white at full intensity is 1 and a single gun is
+// 0.33) above a threshold. The weight does two things. It sets how much of the
+// stroke's light is left as glow (uDim at weight 0, all of it at weight 1), so
+// only white and very bright strokes leave a clear trail, as on the real tube
+// where a weak glow drops below sight almost at once. And it stretches both
+// decay times by 2^(boost * weight); each step of boost doubles them.
 static const char* PHOS_FS_SRC = R"(
 #version 330 core
 layout(location = 0) out vec4 outFast;   // fast component RGB, A = white weight
@@ -124,11 +179,24 @@ uniform vec2  uLogDecay;   // -dt / tau: x = fast, y = slow tail
 uniform float uBoost;      // doublings of decay time at full white
 uniform float uThresh;     // white level where the boost starts
 uniform float uCurve;      // shape of the ramp from threshold to full white
+uniform float uDim;        // share of its light an ordinary (weight 0) stroke leaves as glow
+uniform float uByHue;      // 1 = colour tube: whiteness from the colour, not the level
 float max3(vec3 v) { return max(v.r, max(v.g, v.b)); }
 void main(){
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec3 s = texelFetch(uSrc, p, 0).rgb;
-    float lit = max3(s);
+    // Whiteness. On a colour tube it is how many guns are on (white 1, a
+    // two-gun colour 0.67, a single gun 0.33), taken from the colour alone so
+    // the soft edge of a line and a thin line that never reaches full level
+    // count the same as its core. On a black-and-white tube it is the level.
+    // Its weight above the threshold sets both how much glow the stroke leaves
+    // and how long that glow lasts.
+    float mx = max3(s);
+    float e  = (s.r + s.g + s.b) / 3.0;
+    if (uByHue > 0.5) e = mx > 0.0 ? e / mx : 0.0;
+    float wNew = pow(smoothstep(uThresh, 1.0, e), uCurve);
+    vec3 dep = s * mix(uDim, 1.0, wNew);
+    float lit = max3(dep);
     vec4 pf = texelFetch(uPrev, p, 0);
     vec3 ps = texelFetch(uPrevSlow, p, 0).rgb;
 
@@ -137,14 +205,12 @@ void main(){
     vec3 ds = ps     * exp(uLogDecay.y / stretch);
     float dfm = max3(df);
 
-    // uCurve > 1 bends the ramp so the boost piles up at the very top.
-    float wNew = pow(smoothstep(uThresh, 1.0, min(s.r, min(s.g, s.b))), uCurve);
     // The texel takes the new weight when this frame's beam is at least as
     // bright as what is left of the old glow; otherwise the old glow keeps its own.
     float w = (lit > 0.0 && lit >= dfm) ? wNew : pf.a;
     if (max(dfm, max3(ds)) < 1e-3 && lit <= 0.0) w = 0.0;
-    outFast = vec4(max(s, df), w);
-    outSlow = vec4(max(s, ds), 1.0);
+    outFast = vec4(max(dep, df), w);
+    outSlow = vec4(max(dep, ds), 1.0);
 }
 )";
 
@@ -251,6 +317,10 @@ static const struct { const char* key; const char* label; float step, lo, hi, de
     { "white_boost",     "White level boost", 0.25f, 0.0f,  6.0f,     2.00f },
     { "white_threshold", "White threshold",   0.01f, 0.0f,  0.99f,    0.60f },
     { "white_curve",     "White curve",       0.25f, 1.0f,  8.0f,     3.00f },
+    // How much glow a stroke below the white threshold leaves, as a share of
+    // what a full white one leaves: 1 = every stroke trails alike, 0 = only
+    // strokes above the threshold trail at all.
+    { "trail_dim",       "Dim stroke trails", 0.02f, 0.0f,  1.0f,     0.00f },
     { "bloom",           "Bloom",            0.02f, 0.0f,   2.0f,     0.35f },
     { "bloom_spread",    "Bloom spread",     0.05f, 0.5f,   4.0f,     1.00f },
     { "bloom_tail",      "Bloom tail",       0.05f, 0.0f,   1.5f,     0.60f },
@@ -270,6 +340,12 @@ static const struct { const char* key; const char* label; float step, lo, hi, de
     // corners are sharper, above 1 they bulge).
     { "line_width",      "Line width",         0.1f,  0.5f,  8.0f,    2.00f },
     { "endpoint_size",   "Endpoint size",      0.05f, 0.0f,  2.0f,    0.85f },
+    // Slot mask of a colour vector tube (Wells-Gardner 6100, Amplifone);
+    // ignored for black-and-white games, whose tubes have no mask. Pitch is
+    // the number of RGB triads across the picture: a 19 inch tube has about
+    // 480. A triad is never drawn narrower than 3 output pixels.
+    { "mask_strength",   "Mask strength",      0.02f, 0.0f,  1.0f,    0.70f },
+    { "mask_pitch",      "Mask pitch (triads)", 10.0f, 200.0f, 960.0f, 480.0f },
 };
 
 static float s_knob[CRT_KNOB_COUNT];
@@ -278,11 +354,12 @@ static std::string s_gameSection = "crt_asteroid";   // per-game afterglow/bloom
 static std::string s_gameName = "Asteroids";
 static unsigned s_afterglowEpoch = 0;
 // The public CrtKnob order must match k_knobs.
-static_assert(CRT_K_ENDPOINT == CRT_KNOB_COUNT - 1,"CrtKnob out of step with k_knobs");
+static bool s_colorTube = false;   // the running game has a colour (masked) tube
+static_assert(CRT_K_MASK_PITCH == CRT_KNOB_COUNT - 1,"CrtKnob out of step with k_knobs");
 
 
 enum { K_BLUR_H, K_BLUR_V, K_HAL, K_HAL_R, K_CONTRAST, K_BRIGHT,
-       K_PERSIST, K_PERSIST_MS, K_TAIL, K_TAIL_MS, K_WBOOST, K_WTHRESH, K_WCURVE, K_BLOOM, K_BSPREAD, K_BTAIL, K_BCORE, K_BGAIN, K_HDR_PAPER, K_HDR_PEAK, K_LINE_WIDTH, K_ENDPOINT };
+       K_PERSIST, K_PERSIST_MS, K_TAIL, K_TAIL_MS, K_WBOOST, K_WTHRESH, K_WCURVE, K_TRAIL_DIM, K_BLOOM, K_BSPREAD, K_BTAIL, K_BCORE, K_BGAIN, K_HDR_PAPER, K_HDR_PEAK, K_LINE_WIDTH, K_ENDPOINT, K_MASK, K_MASK_PITCH };
 
 static float clamp_knob(int i, float v)
 {
@@ -296,8 +373,9 @@ static float clamp_knob(int i, float v)
 static GLuint s_vao = 0, s_vbo = 0;
 static GLuint s_crtProg = 0, s_phosProg = 0, s_preProg = 0, s_downProg = 0, s_upProg = 0, s_redProg = 0;
 static GLint uCrtSrcSize, uCrtBlurH, uCrtBlurV, uCrtHal, uCrtHalR, uCrtContrast,
-             uCrtBright, uCrtPersist, uCrtTail, uCrtBloomAmt;
-static GLint uPhosDecay, uPhosBoost, uPhosThresh, uPhosCurve, uPrePersist, uPreTail, uDownHalf, uUpHalf, uUpWeight, uUpGain, uUpMax, uRedQuarter;
+             uCrtBright, uCrtPersist, uCrtTail, uCrtBloomAmt,
+             uCrtMask, uCrtMaskPitch, uCrtMaskOrgX, uCrtMaskOrgY, uCrtMaskMax;
+static GLint uPhosDecay, uPhosBoost, uPhosThresh, uPhosCurve, uPhosDim, uPhosByHue, uPrePersist, uPreTail, uDownHalf, uUpHalf, uUpWeight, uUpGain, uUpMax, uRedQuarter;
 
 static GLuint s_phosTex[2] = { 0, 0 };    // fast RGB + white weight, ping-pong
 static GLuint s_phosSlow[2] = { 0, 0 };   // slow tail RGB, ping-pong with s_phosTex
@@ -441,6 +519,8 @@ static void update_phosphor(GLuint srcTex, double dt)
     glUniform1f(uPhosBoost, s_knob[K_WBOOST]);
     glUniform1f(uPhosThresh, s_knob[K_WTHRESH]);
     glUniform1f(uPhosCurve, s_knob[K_WCURVE]);
+    glUniform1f(uPhosDim, s_knob[K_TRAIL_DIM]);
+    glUniform1f(uPhosByHue, s_colorTube ? 1.0f : 0.0f);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, s_phosSlow[s_phosCur]);
     glActiveTexture(GL_TEXTURE1);
@@ -624,6 +704,11 @@ bool crt_init()
     uCrtPersist  = glGetUniformLocation(s_crtProg, "uPersist");
     uCrtTail     = glGetUniformLocation(s_crtProg, "uTail");
     uCrtBloomAmt = glGetUniformLocation(s_crtProg, "uBloomAmt");
+    uCrtMask      = glGetUniformLocation(s_crtProg, "uMask");
+    uCrtMaskPitch = glGetUniformLocation(s_crtProg, "uMaskPitch");
+    uCrtMaskOrgX  = glGetUniformLocation(s_crtProg, "uMaskOrgX");
+    uCrtMaskOrgY  = glGetUniformLocation(s_crtProg, "uMaskOrgY");
+    uCrtMaskMax   = glGetUniformLocation(s_crtProg, "uMaskMax");
 
     // Persistence; a failure only turns persistence off.
     s_phosProg = build(PHOS_FS_SRC);
@@ -636,6 +721,8 @@ bool crt_init()
         uPhosBoost  = glGetUniformLocation(s_phosProg, "uBoost");
         uPhosThresh = glGetUniformLocation(s_phosProg, "uThresh");
         uPhosCurve  = glGetUniformLocation(s_phosProg, "uCurve");
+        uPhosDim    = glGetUniformLocation(s_phosProg, "uDim");
+        uPhosByHue  = glGetUniformLocation(s_phosProg, "uByHue");
     }
     else s_phosFailed = true;
 
@@ -738,6 +825,12 @@ bool crt_present(GLuint srcTex, int srcW, int srcH, double elapsedSeconds,
     glUniform1f(uCrtPersist, persistOn ? s_knob[K_PERSIST] : 0.0f);
     glUniform1f(uCrtTail, s_knob[K_TAIL]);
     glUniform1f(uCrtBloomAmt, bloomOn ? s_knob[K_BLOOM] : 0.0f);
+    // The mask is laid out in window pixels from the picture's corner.
+    glUniform1f(uCrtMask, crt_mask_strength());
+    glUniform1f(uCrtMaskPitch, crt_mask_pitch_px(w));
+    glUniform1f(uCrtMaskOrgX, (float)x);
+    glUniform1f(uCrtMaskOrgY, (float)y);
+    glUniform1f(uCrtMaskMax, 1.0f);
     glActiveTexture(GL_TEXTURE2);
     glBindTexture(GL_TEXTURE_2D, bloomOn ? s_bloomUp[0] : 0);
     glActiveTexture(GL_TEXTURE3);
@@ -764,8 +857,9 @@ bool crt_present(GLuint srcTex, int srcW, int srcH, double elapsedSeconds,
     return true;
 }
 
-void crt_set_game(const char* key, const char* displayName)
+void crt_set_game(const char* key, const char* displayName, bool colorTube)
 {
+    s_colorTube = colorTube;
     s_gameSection = std::string("crt_") + key;
     s_gameName = displayName;
     // A game with no saved values starts from the shared [crt] values written
@@ -814,6 +908,25 @@ void crt_knob_range(int idx, float* lo, float* hi, float* step)
 {
     if (idx < 0 || idx >= CRT_KNOB_COUNT) { *lo = *hi = *step = 0.0f; return; }
     *lo = k_knobs[idx].lo; *hi = k_knobs[idx].hi; *step = k_knobs[idx].step;
+}
+
+bool crt_knob_available(int idx)
+{
+    return (idx == K_MASK || idx == K_MASK_PITCH) ? s_colorTube : true;
+}
+
+bool crt_color_tube() { return s_colorTube; }
+
+float crt_mask_strength()
+{
+    return s_colorTube ? s_knob[K_MASK] : 0.0f;
+}
+
+float crt_mask_pitch_px(int pictureW)
+{
+    // Whole pixels: a fractional pitch beats against the pixel grid (moire).
+    const float p = std::round((float)pictureW / s_knob[K_MASK_PITCH]);
+    return p < 3.0f ? 3.0f : p;
 }
 
 void crt_restore_defaults()

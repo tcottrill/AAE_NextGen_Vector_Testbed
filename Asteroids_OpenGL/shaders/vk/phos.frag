@@ -12,12 +12,25 @@ layout(push_constant) uniform PC {
     float uThresh;
     float uCurve;
     float uOutSlow;    // 0 = write the fast image, 1 = the slow one
+    float uDim;        // share of its light an ordinary (weight 0) stroke leaves as glow
+    float uByHue;      // 1 = colour tube: whiteness from the colour, not the level
 } pc;
 float max3(vec3 v) { return max(v.r, max(v.g, v.b)); }
 void main(){
     ivec2 p = ivec2(gl_FragCoord.xy);
     vec3 s = texelFetch(uSrc, p, 0).rgb;
-    float lit = max3(s);
+    // Whiteness. On a colour tube it is how many guns are on (white 1, a
+    // two-gun colour 0.67, a single gun 0.33), taken from the colour alone so
+    // the soft edge of a line and a thin line that never reaches full level
+    // count the same as its core. On a black-and-white tube it is the level.
+    // Its weight above the threshold sets both how much glow the stroke leaves
+    // and how long that glow lasts.
+    float mx = max3(s);
+    float e  = (s.r + s.g + s.b) / 3.0;
+    if (pc.uByHue > 0.5) e = mx > 0.0 ? e / mx : 0.0;
+    float wNew = pow(smoothstep(pc.uThresh, 1.0, e), pc.uCurve);
+    vec3 dep = s * mix(pc.uDim, 1.0, wNew);
+    float lit = max3(dep);
     vec4 pf = texelFetch(uPrev, p, 0);
     vec3 ps = texelFetch(uPrevSlow, p, 0).rgb;
 
@@ -26,11 +39,10 @@ void main(){
     vec3 ds = ps     * exp(pc.uLogDecay.y / stretch);
     float dfm = max3(df);
 
-    float wNew = pow(smoothstep(pc.uThresh, 1.0, min(s.r, min(s.g, s.b))), pc.uCurve);
     float w = (lit > 0.0 && lit >= dfm) ? wNew : pf.a;
     if (max(dfm, max3(ds)) < 1e-3 && lit <= 0.0) w = 0.0;
     if (pc.uOutSlow > 0.5)
-        outColor = vec4(max(s, ds), 1.0);
+        outColor = vec4(max(dep, ds), 1.0);
     else
-        outColor = vec4(max(s, df), w);
+        outColor = vec4(max(dep, df), w);
 }

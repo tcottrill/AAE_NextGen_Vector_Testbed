@@ -105,8 +105,9 @@ struct BeamPC {
 	float areaCov, pad;   // area-coverage line edges (vector_draw.h)
 };
 struct TintPC { float r, g, b, a; };
-struct CrtPC { float srcW, srcH, blurH, blurV, hal, halR, contrast, bright, persist, tail, bloomAmt; };
-struct PhosPC { float logDecayF, logDecayS, boost, thresh, curve, outSlow; };
+struct CrtPC { float srcW, srcH, blurH, blurV, hal, halR, contrast, bright, persist, tail, bloomAmt,
+               mask, maskPitch, maskOrgX, maskOrgY, maskMax; };
+struct PhosPC { float logDecayF, logDecayS, boost, thresh, curve, outSlow, dim, byHue; };
 struct PrePC { float persist, tail; };
 struct DownPC { float hx, hy; };
 struct ReducePC { float qx, qy; };
@@ -540,7 +541,7 @@ void update_phosphor(VkCommandBuffer cmd, double dt)
 	const double tauF = (std::max)(crt_get_knob(CRT_K_PERSIST_MS) * 0.001, 1e-3);
 	const double tauS = (std::max)(crt_get_knob(CRT_K_TAIL_MS) * 0.001, 1e-3);
 	PhosPC pc{ (float)(-dt / tauF), (float)(-dt / tauS),
-		crt_get_knob(CRT_K_WBOOST), crt_get_knob(CRT_K_WTHRESH), crt_get_knob(CRT_K_WCURVE), 0.0f };
+		crt_get_knob(CRT_K_WBOOST), crt_get_knob(CRT_K_WTHRESH), crt_get_knob(CRT_K_WCURVE), 0.0f, crt_get_knob(CRT_K_TRAIL_DIM), crt_color_tube() ? 1.0f : 0.0f };
 	// Fast image, then the slow one, from the same previous state.
 	for (int out = 0; out < 2; ++out) {
 		RenderTargetVK& rt = out ? s_phosS[dst] : s_phosF[dst];
@@ -704,6 +705,16 @@ void record_present(VkCommandBuffer cmd, const VkrFrame& f)
 		pc.persist = persistOn ? crt_get_knob(CRT_K_PERSIST) : 0.0f;
 		pc.tail = crt_get_knob(CRT_K_TAIL);
 		pc.bloomAmt = bloomOn ? crt_get_knob(CRT_K_BLOOM) : 0.0f;
+		// Slot mask in window pixels from the picture's top-left corner
+		// (gl_FragCoord is y-down here). With HDR output the lit phosphor
+		// may go past paper white, up to the beam peak, which gives back
+		// the brightness the mask takes away.
+		pc.mask = crt_mask_strength();
+		pc.maskPitch = crt_mask_pitch_px(vw);
+		pc.maskOrgX = (float)vx;
+		pc.maskOrgY = (float)(ch - vy - vh);
+		pc.maskMax = g_vk.hdrActive
+			? std::max(1.0f, crt_get_knob(CRT_K_HDR_PEAK) / crt_get_knob(CRT_K_HDR_PAPER)) : 1.0f;
 		push(cmd, pc);
 		bind_images(cmd, img(s_gameRT),
 			persistOn ? img(s_phosF[s_phosCur]) : dummy(),

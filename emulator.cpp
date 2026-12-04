@@ -195,6 +195,9 @@ static GameRect g_gameRect[GAME_COUNT] = {
 };
 static const char* g_gameKey[GAME_COUNT] = { "asteroid", "astdelux", "spacduel", "solarq", "starwars" };
 static const char* g_gameName[GAME_COUNT] = { "Asteroids", "Asteroids Deluxe", "Space Duel", "Solar Quest", "Star Wars" };
+// Colour vector monitors (Wells-Gardner 6100, Amplifone) have a slot mask; the
+// black-and-white tubes do not.
+static const bool g_gameColor[GAME_COUNT] = { false, false, true, false, true };
 
 static int current_game_index()
 {
@@ -224,7 +227,7 @@ static VkrFrame vk_frame(double elapsedSeconds)
 static void crt_select_game()
 {
 	const int g = current_game_index();
-	crt_set_game(g_gameKey[g], g_gameName[g]);
+	crt_set_game(g_gameKey[g], g_gameName[g], g_gameColor[g]);
 }
 
 // Load the running game's artwork and pick its shot style.
